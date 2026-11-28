@@ -58,8 +58,6 @@
             <ul class="menu">
                 {% block links %}
                 <li><a href="/home">Home</a></li>
-                <li><a href="/dashboard">Dashboard</a></li>
-                <li><a href="/recommendation">Recommend</a></li>
                 <li><a href="/login?switch=1" id="nav-farmer-login"><i class="fa-solid fa-user-check"></i> Farmer Login</a></li>
 
                 <!-- Tools Dropdown -->
@@ -68,6 +66,8 @@
                         Tools <i class="fa-solid fa-chevron-down"></i>
                     </button>
                     <div class="dd-m">
+                        <a href="/recommendation"><i class="fa-solid fa-seedling"></i> Crop Recommendation</a>
+                        <a href="/dashboard"><i class="fa-solid fa-gauge"></i> Dashboard</a>
                         <a href="/ideal-conditions"><i class="fa-solid fa-ruler-combined"></i> Ideal Conditions</a>
                         <a href="/land-check"><i class="fa-solid fa-map"></i> Land Suitability</a>
                         <a href="/fertilizer"><i class="fa-solid fa-flask"></i> Fertilizer Planning</a>
@@ -82,9 +82,6 @@
                     </div>
                 </li>
                 {% endblock %}
-                {% if page != 'login' %}
-                <li><a class="btn sm" href="/recommendation">Get Started</a></li>
-                {% endif %}
             </ul>
         </div>
     </header>
