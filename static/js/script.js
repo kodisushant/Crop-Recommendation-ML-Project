@@ -672,6 +672,41 @@ pageControllers.index = async function () {
     } catch (e) {
         console.warn("Could not load homepage metadata", e);
     }
+
+    // Display welcome banner for verified logged-in farmer
+    const farmer = JSON.parse(localStorage.getItem("farmerProfile") || "null");
+    const welcomeBar = getElement("#farmer-welcome-bar");
+    if (farmer && welcomeBar) {
+        welcomeBar.style.display = "block";
+        welcomeBar.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+                <div>
+                    <div style="font-weight:700;font-size:1.15rem;color:#fff">
+                        <i class="fa-solid fa-user-check"></i> Welcome, ${escapeHtml(farmer.name)}!
+                    </div>
+                    <div style="font-size:0.9rem;color:rgba(255,255,255,0.92)">
+                        <i class="fa-solid fa-location-dot"></i> Farm Area: <b>${escapeHtml(farmer.district)}, ${escapeHtml(farmer.state)}</b>
+                    </div>
+                </div>
+                <div style="display:flex;gap:10px">
+                    <a href="/recommendation" class="btn sm" style="background:#fff;color:var(--forest);font-weight:700">
+                        <i class="fa-solid fa-seedling"></i> Go to Recommendation
+                    </a>
+                    <button type="button" class="btn sm ghost" id="btn-logout-home" style="color:#fff;border-color:rgba(255,255,255,0.6)">
+                        <i class="fa-solid fa-arrow-right-from-bracket"></i> Logout
+                    </button>
+                </div>
+            </div>
+        `;
+        const logoutBtn = getElement("#btn-logout-home");
+        if (logoutBtn) {
+            logoutBtn.onclick = () => {
+                localStorage.removeItem("farmerProfile");
+                showToast("Logged out successfully");
+                window.location.replace("/");
+            };
+        }
+    }
 };
 
 // ----------------------------------------------------------------------------

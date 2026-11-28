@@ -141,7 +141,8 @@ def run_predict(v):
 
 # ---------- pages ----------
 PAGES = {
-    "": "index",
+    "": "login",
+    "home": "index",
     "dashboard": "dashboard",
     "recommendation": "recommendation",
     "ideal-conditions": "ideal_conditions",

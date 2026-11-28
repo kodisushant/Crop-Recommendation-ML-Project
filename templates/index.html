@@ -3,17 +3,22 @@
 {% block title %}Grow Smarter. Harvest Better.{% endblock %}
 
 {% block links %}
-<li><a href="/">Home</a></li>
+<li><a href="/home">Home</a></li>
 <li><a href="#features">Features</a></li>
 <li><a href="#how">How It Works</a></li>
 <li><a href="#about">About</a></li>
 <li><a href="/dashboard">Dashboard</a></li>
+<li><a href="/recommendation">Recommend</a></li>
+<li><a href="/login?switch=1" id="nav-farmer-login"><i class="fa-solid fa-user-check"></i> Farmer Login</a></li>
 {% endblock %}
 
 {% block body %}
 <!-- Hero Section -->
 <section class="hero">
     <div class="wrap">
+        <!-- Logged-in Farmer Welcome Bar -->
+        <div id="farmer-welcome-bar" style="display:none;background:rgba(255,255,255,0.18);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.3);border-radius:12px;padding:14px 20px;margin-bottom:24px;text-align:left"></div>
+
         <h1>Grow Smarter. Harvest Better.</h1>
         <p>Make informed farming decisions with AI-powered crop recommendations, soil insights, and agricultural planning tools.</p>
         

@@ -2,6 +2,13 @@
 
 {% block title %}Farmer Login | Crop Advisor{% endblock %}
 
+{% block links %}
+<!-- Before login, do not show any features or navigation links -->
+<li style="display:flex;align-items:center;color:var(--muted);font-size:0.88rem;padding:6px 12px;background:rgba(46,125,50,0.08);border-radius:6px">
+    <i class="fa-solid fa-lock" style="margin-right:6px;color:var(--forest)"></i> Farmer Verification Required
+</li>
+{% endblock %}
+
 {% block body %}
 <!-- Page Header -->
 <div class="app-head">
