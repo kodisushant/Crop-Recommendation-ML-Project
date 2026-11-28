@@ -156,6 +156,7 @@ PAGES = {
     "model-performance": "model_performance",
     "government-schemes": "schemes",
     "login": "login",
+    "farmers-database": "farmers_database",
 }
 
 
@@ -220,6 +221,19 @@ def api_farmer_register(req: FarmerRegisterRequest):
 @app.get("/api/all-districts", tags=["Farmer Auth"])
 def api_all_districts():
     return farmers_db.get_all_districts_catalog()
+
+@app.get("/api/farmers", tags=["Farmer Auth"])
+def api_get_farmers(
+    q: str = "",
+    state: str = "",
+    limit: int = 50,
+    offset: int = 0
+):
+    return farmers_db.search_farmers(query=q, state=state, limit=limit, offset=offset)
+
+@app.get("/api/farmers/summary", tags=["Farmer Auth"])
+def api_get_farmers_summary():
+    return farmers_db.get_farmers_summary()
 
 
 # ---------- general ----------

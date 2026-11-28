@@ -2385,6 +2385,207 @@ pageControllers.login = async function () {
     }
 };
 
+// ----------------------------------------------------------------------------
+// 4.15 Farmers Database Directory Page
+// ----------------------------------------------------------------------------
+pageControllers.farmers_database = async function () {
+    const statFarmers = getElement("#stat-farmers-count");
+    const statStates = getElement("#stat-states-count");
+    const statDistricts = getElement("#stat-districts-count");
+    const searchInput = getElement("#search-input");
+    const filterState = getElement("#filter-state");
+    const clearBtn = getElement("#btn-clear-search");
+    const tbody = getElement("#farmers-table-body");
+    const resultsCountText = getElement("#results-count-text");
+    const pageInfo = getElement("#pagination-page-info");
+    const prevBtn = getElement("#btn-prev-page");
+    const nextBtn = getElement("#btn-next-page");
+
+    let currentPage = 0;
+    const limit = 50;
+    let currentQuery = "";
+    let currentState = "";
+    let debounceTimer = null;
+
+    // Load summary statistics
+    try {
+        const summary = await fetchApi("/api/farmers/summary");
+        if (statFarmers) statFarmers.textContent = summary.total_farmers.toLocaleString();
+        if (statStates) statStates.textContent = summary.total_states.toLocaleString();
+        if (statDistricts) statDistricts.textContent = summary.total_districts.toLocaleString();
+    } catch (e) {
+        console.warn("Could not load summary statistics", e);
+    }
+
+    // Populate state dropdown filter
+    try {
+        const stateData = await fetchApi("/states");
+        const stateList = stateData.states || [];
+        if (filterState) {
+            stateList.forEach(s => {
+                const opt = document.createElement("option");
+                opt.value = s;
+                opt.textContent = s;
+                filterState.appendChild(opt);
+            });
+        }
+    } catch (e) {
+        console.warn("Could not load states for filter", e);
+    }
+
+    // Function to load and render farmers data
+    async function loadFarmers() {
+        if (!tbody) return;
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="10" style="padding:28px;text-align:center;color:var(--muted)">
+                    <i class="fa-solid fa-spinner fa-spin" style="font-size:1.4rem"></i> Loading farmers matching criteria...
+                </td>
+            </tr>
+        `;
+
+        try {
+            const params = new URLSearchParams({
+                q: currentQuery,
+                state: currentState,
+                limit: limit.toString(),
+                offset: (currentPage * limit).toString()
+            });
+
+            const res = await fetchApi(`/api/farmers?${params.toString()}`);
+            const farmers = res.farmers || [];
+            const total = res.total_matches || 0;
+
+            if (resultsCountText) {
+                const start = total === 0 ? 0 : (currentPage * limit + 1);
+                const end = Math.min((currentPage + 1) * limit, total);
+                resultsCountText.textContent = `Showing ${start}–${end} of ${total.toLocaleString()} matching farmers`;
+            }
+
+            // Pagination buttons
+            const totalPages = Math.max(1, Math.ceil(total / limit));
+            if (pageInfo) pageInfo.textContent = `Page ${currentPage + 1} of ${totalPages}`;
+            if (prevBtn) prevBtn.disabled = (currentPage === 0);
+            if (nextBtn) nextBtn.disabled = (currentPage + 1 >= totalPages);
+
+            if (farmers.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="10" style="padding:32px;text-align:center;color:var(--muted)">
+                            <i class="fa-solid fa-inbox" style="font-size:1.8rem;display:block;margin-bottom:8px"></i>
+                            No farmer records found matching "${escapeHtml(currentQuery || currentState || 'criteria')}".
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = farmers.map(f => `
+                <tr style="border-bottom:1px solid var(--line);transition:background 0.15s ease">
+                    <td style="padding:12px 14px;color:var(--muted);font-weight:600">#${f.id}</td>
+                    <td style="padding:12px 14px">
+                        <div style="font-weight:700;color:var(--forest)">${escapeHtml(f.name)}</div>
+                    </td>
+                    <td style="padding:12px 14px;font-family:monospace;font-size:0.95rem">
+                        <i class="fa-solid fa-phone" style="font-size:0.75rem;color:var(--muted)"></i> ${escapeHtml(f.phone)}
+                    </td>
+                    <td style="padding:12px 14px;font-weight:600">${escapeHtml(f.state)}</td>
+                    <td style="padding:12px 14px;color:var(--forest)">${escapeHtml(f.district)}</td>
+                    <td style="padding:12px 14px;text-align:center"><b>${f.nitrogen}</b></td>
+                    <td style="padding:12px 14px;text-align:center"><b>${f.phosphorus}</b></td>
+                    <td style="padding:12px 14px;text-align:center"><b>${f.potassium}</b></td>
+                    <td style="padding:12px 14px;text-align:center"><span class="badge b-ok" style="font-size:0.8rem">${f.ph}</span></td>
+                    <td style="padding:12px 14px;text-align:right">
+                        <button type="button" class="btn sm btn-select-farmer" 
+                                data-farmer='${escapeHtml(JSON.stringify(f))}'
+                                style="padding:5px 10px;font-size:0.82rem">
+                            <i class="fa-solid fa-seedling"></i> Recommend
+                        </button>
+                    </td>
+                </tr>
+            `).join("");
+
+            // Attach click listeners for row recommendation button
+            getAllElements(".btn-select-farmer").forEach(btn => {
+                btn.onclick = () => {
+                    try {
+                        const farmerData = JSON.parse(btn.dataset.farmer);
+                        localStorage.setItem("farmerProfile", JSON.stringify(farmerData));
+                        showToast(`Loaded ${farmerData.name} (${farmerData.district}, ${farmerData.state})`);
+                        window.location.href = "/recommendation";
+                    } catch (err) {
+                        console.error("Failed to parse farmer data", err);
+                    }
+                };
+            });
+        } catch (err) {
+            console.error("Error loading farmers", err);
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="10" style="padding:24px;text-align:center;color:#d32f2f">
+                        <i class="fa-solid fa-triangle-exclamation"></i> Error loading farmer data. Please try again.
+                    </td>
+                </tr>
+            `;
+        }
+    }
+
+    // Search input listener (debounced 300ms)
+    if (searchInput) {
+        searchInput.oninput = () => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                currentQuery = searchInput.value.trim();
+                currentPage = 0;
+                loadFarmers();
+            }, 300);
+        };
+    }
+
+    // State filter dropdown listener
+    if (filterState) {
+        filterState.onchange = () => {
+            currentState = filterState.value;
+            currentPage = 0;
+            loadFarmers();
+        };
+    }
+
+    // Clear / reset button
+    if (clearBtn) {
+        clearBtn.onclick = () => {
+            if (searchInput) searchInput.value = "";
+            if (filterState) filterState.value = "";
+            currentQuery = "";
+            currentState = "";
+            currentPage = 0;
+            loadFarmers();
+            showToast("Search filters reset");
+        };
+    }
+
+    // Pagination buttons
+    if (prevBtn) {
+        prevBtn.onclick = () => {
+            if (currentPage > 0) {
+                currentPage--;
+                loadFarmers();
+                window.scrollTo({ top: 300, behavior: "smooth" });
+            }
+        };
+    }
+    if (nextBtn) {
+        nextBtn.onclick = () => {
+            currentPage++;
+            loadFarmers();
+            window.scrollTo({ top: 300, behavior: "smooth" });
+        };
+    }
+
+    // Initial load
+    await loadFarmers();
+};
+
 /**
  * Updates navbar user indicator if farmer profile exists
  */

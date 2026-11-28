@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+
+{% block title %}Farmers Database | Crop Advisor{% endblock %}
+
+{% block body %}
+<!-- Page Header -->
+<div class="app-head">
+    <div class="wrap">
+        <h1><i class="fa-solid fa-database"></i> Farmers Database Directory</h1>
+        <p>Browse and search verified farmer records, locations, and lab-tested soil nutrient values (N, P, K, pH) across all States and Districts of India.</p>
+    </div>
+</div>
+
+<main class="app">
+    <div class="wrap">
+
+        <!-- Stat Overview Cards -->
+        <div class="grid g3" style="margin-bottom:24px">
+            <div class="card" style="display:flex;align-items:center;gap:16px;padding:20px">
+                <div style="width:54px;height:54px;border-radius:12px;background:rgba(46,125,50,0.12);display:flex;align-items:center;justify-content:center;color:var(--forest);font-size:1.6rem">
+                    <i class="fa-solid fa-users"></i>
+                </div>
+                <div>
+                    <div style="font-size:0.85rem;color:var(--muted);font-weight:600;text-transform:uppercase">Total Farmers in Database</div>
+                    <div id="stat-farmers-count" style="font-size:1.8rem;font-weight:700;color:var(--forest)">--</div>
+                </div>
+            </div>
+
+            <div class="card" style="display:flex;align-items:center;gap:16px;padding:20px">
+                <div style="width:54px;height:54px;border-radius:12px;background:rgba(21,101,192,0.12);display:flex;align-items:center;justify-content:center;color:#1565c0;font-size:1.6rem">
+                    <i class="fa-solid fa-map-location-dot"></i>
+                </div>
+                <div>
+                    <div style="font-size:0.85rem;color:var(--muted);font-weight:600;text-transform:uppercase">States &amp; UTs Covered</div>
+                    <div id="stat-states-count" style="font-size:1.8rem;font-weight:700;color:#1565c0">--</div>
+                </div>
+            </div>
+
+            <div class="card" style="display:flex;align-items:center;gap:16px;padding:20px">
+                <div style="width:54px;height:54px;border-radius:12px;background:rgba(230,81,0,0.12);display:flex;align-items:center;justify-content:center;color:#e65100;font-size:1.6rem">
+                    <i class="fa-solid fa-location-dot"></i>
+                </div>
+                <div>
+                    <div style="font-size:0.85rem;color:var(--muted);font-weight:600;text-transform:uppercase">Districts Covered</div>
+                    <div id="stat-districts-count" style="font-size:1.8rem;font-weight:700;color:#e65100">--</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Search and Filter Panel -->
+        <div class="panel" style="margin-bottom:24px">
+            <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end">
+                <!-- Text Search -->
+                <div style="flex:2;min-width:280px">
+                    <label for="search-input" style="font-weight:600;display:block;margin-bottom:6px;font-size:0.92rem">
+                        <i class="fa-solid fa-magnifying-glass"></i> Search Particular Farmer or Area:
+                    </label>
+                    <input type="text" id="search-input" placeholder="Search by name, phone number, district, or state..." 
+                           style="width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:8px">
+                </div>
+
+                <!-- State Filter -->
+                <div style="flex:1;min-width:200px">
+                    <label for="filter-state" style="font-weight:600;display:block;margin-bottom:6px;font-size:0.92rem">
+                        <i class="fa-solid fa-filter"></i> Filter by State:
+                    </label>
+                    <select id="filter-state" style="width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:#fff">
+                        <option value="">All States &amp; UTs</option>
+                    </select>
+                </div>
+
+                <!-- Clear Button -->
+                <div>
+                    <button type="button" class="btn ghost sm" id="btn-clear-search" style="padding:10px 16px">
+                        <i class="fa-solid fa-rotate-left"></i> Reset
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Table Panel -->
+        <div class="panel">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px">
+                <div style="font-weight:600;color:var(--forest)">
+                    <i class="fa-solid fa-table-list"></i> <span id="results-count-text">Loading farmers...</span>
+                </div>
+                <div style="font-size:0.85rem;color:var(--muted)">
+                    Showing 50 records per page
+                </div>
+            </div>
+
+            <!-- Responsive Table Container -->
+            <div style="overflow-x:auto">
+                <table style="width:100%;border-collapse:collapse;font-size:0.92rem">
+                    <thead>
+                        <tr style="background:#f4f7f2;border-bottom:2px solid var(--line);text-align:left">
+                            <th style="padding:12px 14px">#ID</th>
+                            <th style="padding:12px 14px">Farmer Name</th>
+                            <th style="padding:12px 14px">Mobile Phone</th>
+                            <th style="padding:12px 14px">State / UT</th>
+                            <th style="padding:12px 14px">District</th>
+                            <th style="padding:12px 14px;text-align:center">N</th>
+                            <th style="padding:12px 14px;text-align:center">P</th>
+                            <th style="padding:12px 14px;text-align:center">K</th>
+                            <th style="padding:12px 14px;text-align:center">pH</th>
+                            <th style="padding:12px 14px;text-align:right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="farmers-table-body">
+                        <tr>
+                            <td colspan="10" style="padding:32px;text-align:center;color:var(--muted)">
+                                <i class="fa-solid fa-spinner fa-spin" style="font-size:1.5rem"></i> Loading database records...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Pagination Bar -->
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:20px;padding-top:16px;border-top:1px solid var(--line);flex-wrap:wrap;gap:12px">
+                <button type="button" class="btn sm ghost" id="btn-prev-page" disabled>
+                    <i class="fa-solid fa-arrow-left"></i> Previous
+                </button>
+                <span id="pagination-page-info" style="font-weight:600;color:var(--forest);font-size:0.9rem">Page 1</span>
+                <button type="button" class="btn sm ghost" id="btn-next-page">
+                    Next <i class="fa-solid fa-arrow-right"></i>
+                </button>
+            </div>
+        </div>
+
+    </div>
+</main>
+{% endblock %}

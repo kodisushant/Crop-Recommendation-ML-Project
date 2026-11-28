@@ -236,5 +236,79 @@ def register_farmer(
     return dict(row)
 
 
+def get_farmers_summary() -> Dict[str, Any]:
+    """Returns overview statistics of the farmers database."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT 
+            COUNT(*) AS total_farmers,
+            COUNT(DISTINCT state) AS total_states,
+            COUNT(DISTINCT district) AS total_districts
+        FROM farmers;
+    """)
+    row = cursor.fetchone()
+    summary = {
+        "total_farmers": row["total_farmers"],
+        "total_states": row["total_states"],
+        "total_districts": row["total_districts"]
+    }
+    conn.close()
+    return summary
+
+
+def search_farmers(
+    query: str = "",
+    state: str = "",
+    limit: int = 50,
+    offset: int = 0
+) -> Dict[str, Any]:
+    """
+    Search farmers with optional text query and state filter.
+    Returns: {"farmers": [...], "total_matches": int, "limit": limit, "offset": offset}
+    """
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    conditions = []
+    params = []
+
+    if query:
+        q_clean = f"%{query.strip().lower()}%"
+        conditions.append("""
+            (LOWER(name) LIKE ? OR phone LIKE ? OR LOWER(district) LIKE ? OR LOWER(state) LIKE ?)
+        """)
+        params.extend([q_clean, q_clean, q_clean, q_clean])
+
+    if state:
+        conditions.append("LOWER(state) = LOWER(?)")
+        params.append(state.strip())
+
+    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+
+    # Count total matches
+    cursor.execute(f"SELECT COUNT(*) as total FROM farmers {where_clause};", params)
+    total_matches = cursor.fetchone()["total"]
+
+    # Fetch paginated records
+    query_sql = f"""
+        SELECT id, name, phone, state, district, nitrogen, phosphorus, potassium, ph, created_at
+        FROM farmers
+        {where_clause}
+        ORDER BY state ASC, district ASC, name ASC
+        LIMIT ? OFFSET ?;
+    """
+    cursor.execute(query_sql, params + [int(limit), int(offset)])
+    rows = [dict(r) for r in cursor.fetchall()]
+
+    conn.close()
+    return {
+        "farmers": rows,
+        "total_matches": total_matches,
+        "limit": limit,
+        "offset": offset
+    }
+
+
 # Auto-initialize database on module import
 init_farmers_db()
