@@ -2321,7 +2321,7 @@ pageControllers.login = async function () {
                     localStorage.setItem("farmerProfile", JSON.stringify(res.farmer));
                     showToast(res.message);
                     setTimeout(() => {
-                        window.location.href = "/recommendation";
+                        window.location.href = "/home";
                     }, 500);
                 } else {
                     // CASE 2: Not present in database!
@@ -2375,7 +2375,7 @@ pageControllers.login = async function () {
                     localStorage.setItem("farmerProfile", JSON.stringify(res.farmer));
                     showToast(res.message);
                     setTimeout(() => {
-                        window.location.href = "/recommendation";
+                        window.location.href = "/home";
                     }, 500);
                 } else {
                     showToast(res.message || "Failed to register farmer", "error");

@@ -32,10 +32,10 @@
                     window.location.replace("/");
                 }
             } else {
-                // If farmer is already logged in, redirect to recommendation unless switching account
+                // If farmer is already logged in, redirect to home page unless switching account
                 var urlParams = new URLSearchParams(window.location.search);
                 if (urlParams.get("switch") !== "1" && localStorage.getItem("farmerProfile")) {
-                    window.location.replace("/recommendation");
+                    window.location.replace("/home");
                 }
             }
         })();
@@ -138,7 +138,7 @@
 
     <!-- JavaScript Dependencies -->
     <script src="/static/js/chart.umd.js"></script>
-    <script src="/static/js/script.js?v=11"></script>
+    <script src="/static/js/script.js?v=12"></script>
 </body>
 
 </html>
