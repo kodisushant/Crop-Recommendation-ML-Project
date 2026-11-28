@@ -701,6 +701,38 @@ pageControllers.recommendation = async function () {
         districtSuggestions
     });
 
+    // 2.1 Auto-fill area and soil values if farmer is logged in
+    const farmerProfile = JSON.parse(localStorage.getItem("farmerProfile") || "null");
+    if (farmerProfile) {
+        if (farmerProfile.nitrogen != null && getElement("#f-N")) {
+            getElement("#f-N").value = farmerProfile.nitrogen;
+        }
+        if (farmerProfile.phosphorus != null && getElement("#f-P")) {
+            getElement("#f-P").value = farmerProfile.phosphorus;
+        }
+        if (farmerProfile.potassium != null && getElement("#f-K")) {
+            getElement("#f-K").value = farmerProfile.potassium;
+        }
+        if (farmerProfile.ph != null && getElement("#f-ph")) {
+            getElement("#f-ph").value = farmerProfile.ph;
+        }
+
+        if (farmerProfile.state && farmerProfile.district) {
+            await locationPicker.setStateAndDistrict(farmerProfile.state, farmerProfile.district);
+        }
+
+        const banner = getElement("#farmer-profile-banner");
+        if (banner) {
+            banner.style.display = "block";
+            const nameEl = getElement("#farmer-banner-name");
+            const phoneEl = getElement("#farmer-banner-phone");
+            const areaEl = getElement("#farmer-banner-area");
+            if (nameEl) nameEl.textContent = farmerProfile.name;
+            if (phoneEl) phoneEl.textContent = farmerProfile.phone;
+            if (areaEl) areaEl.textContent = `${farmerProfile.district}, ${farmerProfile.state}`;
+        }
+    }
+
     // 3. Pre-fill typical Rice example values
     if (fillExampleBtn) {
         fillExampleBtn.onclick = async function () {
@@ -2185,11 +2217,172 @@ pageControllers.schemes = async function () {
 };
 
 
+// ----------------------------------------------------------------------------
+// 4.14 Farmer Login Page
+// ----------------------------------------------------------------------------
+pageControllers.login = async function () {
+    const nameInput = getElement("#farmer-name");
+    const phoneInput = getElement("#farmer-phone");
+    const stateInput = getElement("#farmer-state");
+    const stateSuggestions = getElement("#farmer-state-suggestions");
+    const districtInput = getElement("#farmer-district");
+    const districtSuggestions = getElement("#farmer-district-suggestions");
+    const loginForm = getElement("#farmer-login-form");
+    const registerSection = getElement("#farmer-register-section");
+    const registerForm = getElement("#farmer-register-form");
+    const registerMsgText = getElement("#register-msg-text");
+
+    // Location autocomplete for state & district
+    const locationPicker = setupLocationAutocomplete({
+        stateInput,
+        stateSuggestions,
+        districtInput,
+        districtSuggestions
+    });
+
+    // Quick demo farmer shortcuts
+    getAllElements(".demo-fill").forEach(btn => {
+        btn.onclick = async () => {
+            if (nameInput) nameInput.value = btn.dataset.name || "";
+            if (phoneInput) phoneInput.value = btn.dataset.phone || "";
+            if (btn.dataset.state && btn.dataset.district) {
+                await locationPicker.setStateAndDistrict(btn.dataset.state, btn.dataset.district);
+            }
+            if (registerSection) registerSection.style.display = "none";
+            showToast(`Loaded demo: ${btn.dataset.name}`);
+        };
+    });
+
+    // Handle check & login submission
+    if (loginForm) {
+        loginForm.onsubmit = async (e) => {
+            e.preventDefault();
+            locationPicker.hideAll();
+            const submitBtn = getElement("#btn-verify-login");
+
+            const name = (nameInput?.value || "").trim();
+            const phone = (phoneInput?.value || "").trim();
+            const state = (stateInput?.value || "").trim();
+            const district = (districtInput?.value || "").trim();
+
+            if (!name) {
+                showToast("Please enter farmer full name", "error");
+                return;
+            }
+            if (!phone || phone.length < 10) {
+                showToast("Please enter a valid 10-digit mobile number", "error");
+                return;
+            }
+            if (!state || !district) {
+                showToast("Please choose State and District", "error");
+                return;
+            }
+
+            executeWithLoadingState(submitBtn, async () => {
+                const res = await fetchApi("/api/farmer/check", { name, phone, state, district });
+
+                if (res.exists && res.farmer) {
+                    // CASE 1: Present in database!
+                    localStorage.setItem("farmerProfile", JSON.stringify(res.farmer));
+                    showToast(res.message);
+                    setTimeout(() => {
+                        window.location.href = "/recommendation";
+                    }, 500);
+                } else {
+                    // CASE 2: Not present in database!
+                    showToast("No record found. Please enter soil values below to save your profile.", "info");
+                    if (registerSection) {
+                        registerSection.style.display = "block";
+                        if (registerMsgText) {
+                            registerMsgText.innerHTML = `No record found for mobile <b>${escapeHtml(phone)}</b> in <b>${escapeHtml(district)}, ${escapeHtml(state)}</b>. Please enter your soil test values below to save your farm profile into the database:`;
+                        }
+                        registerSection.scrollIntoView({ behavior: "smooth" });
+                    }
+                }
+            });
+        };
+    }
+
+    // Handle registration submission if farmer is not present in database
+    if (registerForm) {
+        registerForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const regBtn = getElement("#btn-save-register");
+
+            const name = (nameInput?.value || "").trim();
+            const phone = (phoneInput?.value || "").trim();
+            const state = (stateInput?.value || "").trim();
+            const district = (districtInput?.value || "").trim();
+
+            const nVal = parseFloat(getElement("#reg-n")?.value);
+            const pVal = parseFloat(getElement("#reg-p")?.value);
+            const kVal = parseFloat(getElement("#reg-k")?.value);
+            const phVal = parseFloat(getElement("#reg-ph")?.value);
+
+            if (isNaN(nVal) || isNaN(pVal) || isNaN(kVal) || isNaN(phVal)) {
+                showToast("Please enter valid numbers for Nitrogen, Phosphorus, Potassium, and pH", "error");
+                return;
+            }
+
+            executeWithLoadingState(regBtn, async () => {
+                const res = await fetchApi("/api/farmer/register", {
+                    name,
+                    phone,
+                    state,
+                    district,
+                    nitrogen: nVal,
+                    phosphorus: pVal,
+                    potassium: kVal,
+                    ph: phVal
+                });
+
+                if (res.success && res.farmer) {
+                    localStorage.setItem("farmerProfile", JSON.stringify(res.farmer));
+                    showToast(res.message);
+                    setTimeout(() => {
+                        window.location.href = "/recommendation";
+                    }, 500);
+                } else {
+                    showToast(res.message || "Failed to register farmer", "error");
+                }
+            });
+        };
+    }
+};
+
+/**
+ * Updates navbar user indicator if farmer profile exists
+ */
+function updateFarmerNav() {
+    const navLink = getElement("#nav-farmer-login");
+    if (!navLink) return;
+    const profile = JSON.parse(localStorage.getItem("farmerProfile") || "null");
+    if (profile && profile.name) {
+        navLink.innerHTML = `<i class="fa-solid fa-wheat-awn" style="color:var(--lime)"></i> ${escapeHtml(profile.name)} <span style="font-size:0.75rem;opacity:0.8">(Logout)</span>`;
+        navLink.href = "#";
+        navLink.onclick = (e) => {
+            e.preventDefault();
+            if (confirm(`Do you want to log out from farmer profile (${profile.name})?`)) {
+                localStorage.removeItem("farmerProfile");
+                showToast("Logged out successfully");
+                window.location.reload();
+            }
+        };
+    } else {
+        navLink.innerHTML = `<i class="fa-solid fa-user-check"></i> Farmer Login`;
+        navLink.href = "/login";
+        navLink.onclick = null;
+    }
+}
+
+
 // ============================================================================
 // 5. APPLICATION BOOTSTRAPPER
 // ============================================================================
 
 document.addEventListener("DOMContentLoaded", () => {
+    // Update navbar login link
+    updateFarmerNav();
     // Mobile navigation burger menu toggle
     const burgerButton = getElement(".burger");
     if (burgerButton) {

@@ -18,6 +18,7 @@ except ImportError:
 from . import predictor as P
 from . import crop_data as C
 from .schemes_db import get_schemes_for_crop_and_state
+from . import farmers_db
 
 BASE = Path(__file__).resolve().parents[2]
 log = logging.getLogger("crop-advisor")
@@ -60,6 +61,22 @@ class RecommendationRequest(BaseModel):
     K: float = Field(..., ge=0, le=400)
     ph: float = Field(..., ge=0, le=14)
     location: DistrictLocation
+
+class FarmerCheckRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    phone: str = Field(..., min_length=10, max_length=15)
+    state: str = Field(..., min_length=2, max_length=80)
+    district: str = Field(..., min_length=2, max_length=100)
+
+class FarmerRegisterRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    phone: str = Field(..., min_length=10, max_length=15)
+    state: str = Field(..., min_length=2, max_length=80)
+    district: str = Field(..., min_length=2, max_length=100)
+    nitrogen: float = Field(..., ge=0, le=300)
+    phosphorus: float = Field(..., ge=0, le=300)
+    potassium: float = Field(..., ge=0, le=400)
+    ph: float = Field(..., ge=0, le=14)
 
 class Change(BaseModel):
     mode: Literal["set", "add", "pct"] = "set"
@@ -137,6 +154,7 @@ PAGES = {
     "rotation": "rotation",
     "model-performance": "model_performance",
     "government-schemes": "schemes",
+    "login": "login",
 }
 
 
@@ -151,6 +169,56 @@ for path, name in PAGES.items():
 
 @app.get("/health", include_in_schema=False)
 def health(): return {"status": "ok"}
+
+
+# ---------- farmer authentication and verification ----------
+@app.post("/api/farmer/check", tags=["Farmer Auth"])
+def api_farmer_check(req: FarmerCheckRequest):
+    farmer = farmers_db.get_farmer_by_phone(req.phone)
+    if farmer:
+        return {
+            "exists": True,
+            "message": f"Farmer verified! Welcome back, {farmer['name']}.",
+            "farmer": {
+                "id": farmer["id"],
+                "name": farmer["name"],
+                "phone": farmer["phone"],
+                "state": farmer["state"],
+                "district": farmer["district"],
+                "nitrogen": farmer["nitrogen"],
+                "phosphorus": farmer["phosphorus"],
+                "potassium": farmer["potassium"],
+                "ph": farmer["ph"]
+            }
+        }
+    else:
+        return {
+            "exists": False,
+            "message": f"No farmer record found for mobile number '{req.phone}' in the database.",
+            "input": req.model_dump()
+        }
+
+@app.post("/api/farmer/register", tags=["Farmer Auth"])
+def api_farmer_register(req: FarmerRegisterRequest):
+    record = farmers_db.register_farmer(
+        name=req.name,
+        phone=req.phone,
+        state=req.state,
+        district=req.district,
+        nitrogen=req.nitrogen,
+        phosphorus=req.phosphorus,
+        potassium=req.potassium,
+        ph=req.ph
+    )
+    return {
+        "success": True,
+        "message": f"Welcome, {record['name']}! Your farm details and soil nutrients have been saved to the database.",
+        "farmer": record
+    }
+
+@app.get("/api/all-districts", tags=["Farmer Auth"])
+def api_all_districts():
+    return farmers_db.get_all_districts_catalog()
 
 
 # ---------- general ----------

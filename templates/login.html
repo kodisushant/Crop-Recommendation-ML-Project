@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+
+{% block title %}Farmer Login | Crop Advisor{% endblock %}
+
+{% block body %}
+<!-- Page Header -->
+<div class="app-head">
+    <div class="wrap">
+        <h1><i class="fa-solid fa-wheat-awn"></i> Farmer Login</h1>
+        <p>Enter your farmer details to access personalized crop recommendations and verify your soil records.</p>
+    </div>
+</div>
+
+<main class="app">
+    <div class="wrap" style="max-width:680px;margin:0 auto">
+
+        <!-- Farmer Login Panel -->
+        <div class="panel">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+                <h3 style="margin:0"><i class="fa-solid fa-user-check"></i> Farmer Information</h3>
+                <span class="badge b-ok"><i class="fa-solid fa-database"></i> Database Connected</span>
+            </div>
+
+            <p style="color:var(--muted);margin-top:0">
+                Please enter your full name, 10-digit mobile number, and area (State &amp; District). We will check the database for your registered record.
+            </p>
+
+            <!-- Quick Demo Farmer Shortcuts -->
+            <div style="background:#f4f7f2;border:1px dashed #b9d8b1;padding:12px 16px;border-radius:10px;margin-bottom:20px">
+                <div style="font-size:0.85rem;font-weight:600;color:var(--forest);margin-bottom:8px">
+                    <i class="fa-solid fa-bolt"></i> Quick Demo Farmers (1-Click Fill):
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:8px">
+                    <button type="button" class="btn sm ghost demo-fill" 
+                            data-name="Ramesh Kumar" data-phone="9876543210" data-state="Telangana" data-district="Hyderabad">
+                        Ramesh Kumar (Telangana)
+                    </button>
+                    <button type="button" class="btn sm ghost demo-fill" 
+                            data-name="Rajesh Sharma" data-phone="9812345678" data-state="Punjab" data-district="Ludhiana">
+                        Rajesh Sharma (Punjab)
+                    </button>
+                    <button type="button" class="btn sm ghost demo-fill" 
+                            data-name="Mohan Das" data-phone="9822334455" data-state="Goa" data-district="North Goa">
+                        Mohan Das (Goa)
+                    </button>
+                    <button type="button" class="btn sm ghost demo-fill" 
+                            data-name="Kisan Singh" data-phone="9899112233" data-state="Haryana" data-district="Ambala">
+                        New Farmer (Not in DB)
+                    </button>
+                </div>
+            </div>
+
+            <form id="farmer-login-form" novalidate>
+                <!-- Farmer Full Name -->
+                <div style="margin-bottom:16px">
+                    <label for="farmer-name" style="font-weight:600;display:block;margin-bottom:6px">
+                        <i class="fa-solid fa-user"></i> Full Name <span style="color:#d32f2f">*</span>
+                    </label>
+                    <input type="text" id="farmer-name" name="name" placeholder="e.g. Ramesh Kumar" required 
+                           style="width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:8px">
+                    <div class="err" id="e-farmer-name"></div>
+                </div>
+
+                <!-- Phone Number -->
+                <div style="margin-bottom:16px">
+                    <label for="farmer-phone" style="font-weight:600;display:block;margin-bottom:6px">
+                        <i class="fa-solid fa-phone"></i> Mobile Number <span style="color:#d32f2f">*</span>
+                    </label>
+                    <input type="tel" id="farmer-phone" name="phone" placeholder="e.g. 9876543210 (10 digits)" maxlength="15" required 
+                           style="width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:8px">
+                    <div class="hint">Used to look up your registered farm and soil data in the database.</div>
+                    <div class="err" id="e-farmer-phone"></div>
+                </div>
+
+                <!-- State / UT -->
+                <div class="city-ac" style="width:100%;max-width:none;margin-bottom:16px">
+                    <label for="farmer-state" style="font-weight:600;display:block;margin-bottom:6px">
+                        <i class="fa-solid fa-map-location-dot"></i> State / UT <span style="color:#d32f2f">*</span>
+                    </label>
+                    <input type="text" id="farmer-state" name="state" autocomplete="off" 
+                           placeholder="Type or click to search State (e.g. Telangana, Punjab, Goa)" 
+                           role="combobox" aria-autocomplete="list" aria-controls="farmer-state-suggestions" aria-expanded="false" required 
+                           style="width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:8px">
+                    <ul id="farmer-state-suggestions" class="ac-list" role="listbox" aria-label="State suggestions" hidden></ul>
+                    <div class="err" id="e-farmer-state"></div>
+                </div>
+
+                <!-- District -->
+                <div class="city-ac" style="width:100%;max-width:none;margin-bottom:24px">
+                    <label for="farmer-district" style="font-weight:600;display:block;margin-bottom:6px">
+                        <i class="fa-solid fa-location-dot"></i> District <span style="color:#d32f2f">*</span>
+                    </label>
+                    <input type="text" id="farmer-district" name="district" autocomplete="off" 
+                           placeholder="Type or click to search District (e.g. Hyderabad, Ludhiana, North Goa)" 
+                           role="combobox" aria-autocomplete="list" aria-controls="farmer-district-suggestions" aria-expanded="false" required 
+                           style="width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:8px">
+                    <ul id="farmer-district-suggestions" class="ac-list" role="listbox" aria-label="District suggestions" hidden></ul>
+                    <div class="err" id="e-farmer-district"></div>
+                </div>
+
+                <!-- Verify / Login Button -->
+                <button class="btn" id="btn-verify-login" type="submit" 
+                        style="width:100%;justify-content:center;font-size:1.05rem;padding:12px">
+                    <span class="spinner"></span>
+                    <i class="fa-solid fa-magnifying-glass"></i> Check Database &amp; Login
+                </button>
+            </form>
+
+            <!-- Dynamic Registration Section: Displayed ONLY if data is not present in database -->
+            <div id="farmer-register-section" style="display:none;margin-top:24px;border-top:2px dashed var(--line);padding-top:20px">
+                <div id="register-status-msg" style="padding:12px 16px;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;color:#8d6e63;margin-bottom:20px;font-size:0.92rem">
+                    <i class="fa-solid fa-circle-info" style="color:#f57f17"></i>
+                    <span id="register-msg-text">No existing record found for this mobile number. Please enter your soil values (N, P, K, pH) to register and save your farm profile to the database:</span>
+                </div>
+
+                <form id="farmer-register-form" novalidate>
+                    <h4 style="margin:0 0 12px;color:var(--forest)">
+                        <i class="fa-solid fa-flask"></i> Enter Soil Test Values to Register:
+                    </h4>
+
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">
+                        <!-- Nitrogen -->
+                        <div>
+                            <label for="reg-n" style="font-weight:600;display:block;margin-bottom:4px;font-size:0.9rem">
+                                Nitrogen (N) <small>(0–300)</small> <span style="color:#d32f2f">*</span>
+                            </label>
+                            <input type="number" id="reg-n" name="nitrogen" min="0" max="300" step="1" value="90" required 
+                                   style="width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px">
+                            <div class="err" id="e-reg-n"></div>
+                        </div>
+
+                        <!-- Phosphorus -->
+                        <div>
+                            <label for="reg-p" style="font-weight:600;display:block;margin-bottom:4px;font-size:0.9rem">
+                                Phosphorus (P) <small>(0–300)</small> <span style="color:#d32f2f">*</span>
+                            </label>
+                            <input type="number" id="reg-p" name="phosphorus" min="0" max="300" step="1" value="42" required 
+                                   style="width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px">
+                            <div class="err" id="e-reg-p"></div>
+                        </div>
+
+                        <!-- Potassium -->
+                        <div>
+                            <label for="reg-k" style="font-weight:600;display:block;margin-bottom:4px;font-size:0.9rem">
+                                Potassium (K) <small>(0–400)</small> <span style="color:#d32f2f">*</span>
+                            </label>
+                            <input type="number" id="reg-k" name="potassium" min="0" max="400" step="1" value="43" required 
+                                   style="width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px">
+                            <div class="err" id="e-reg-k"></div>
+                        </div>
+
+                        <!-- Soil pH -->
+                        <div>
+                            <label for="reg-ph" style="font-weight:600;display:block;margin-bottom:4px;font-size:0.9rem">
+                                Soil pH <small>(0–14)</small> <span style="color:#d32f2f">*</span>
+                            </label>
+                            <input type="number" id="reg-ph" name="ph" min="0" max="14" step="0.1" value="6.5" required 
+                                   style="width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px">
+                            <div class="err" id="e-reg-ph"></div>
+                        </div>
+                    </div>
+
+                    <!-- Submit & Save Button -->
+                    <button class="btn" id="btn-save-register" type="submit" 
+                            style="width:100%;justify-content:center;font-size:1.05rem;padding:12px;background:var(--forest)">
+                        <span class="spinner"></span>
+                        <i class="fa-solid fa-floppy-disk"></i> Save to Database &amp; Go to Crop Recommendation
+                    </button>
+                </form>
+            </div>
+
+        </div>
+
+    </div>
+</main>
+{% endblock %}
