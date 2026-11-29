@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+
+{% block title %}Government Agricultural Portal Login{% endblock %}
+
+{% block body %}
+<div class="app-head">
+    <div class="wrap">
+        <h1>Agricultural Extension &amp; Farmer Portal</h1>
+        <p>Unified digital access for Farmers and Government Agricultural Officers for soil testing, AI crop advisory, and government subsidy schemes.</p>
+    </div>
+</div>
+
+<main class="app">
+    <div class="wrap" style="max-width: 650px; margin: 0 auto;">
+        <!-- Auth Container Card -->
+        <div class="panel" style="padding: 28px;">
+            <!-- Role Toggle Header -->
+            <div style="display: flex; gap: 8px; margin-bottom: 24px; border-bottom: 2px solid var(--border, #e2e8f0); padding-bottom: 12px;">
+                <button type="button" id="tab-farmer" class="btn sm" style="flex: 1;" onclick="setRole('farmer')">
+                    <i class="fa-solid fa-tractor"></i> Farmer Portal
+                </button>
+                <button type="button" id="tab-officer" class="btn sm ghost" style="flex: 1;" onclick="setRole('officer')">
+                    <i class="fa-solid fa-building-columns"></i> Government Officer
+                </button>
+            </div>
+
+            <!-- Title & Description -->
+            <div style="margin-bottom: 20px;">
+                <h3 id="form-title" style="margin-bottom: 6px;"><i class="fa-solid fa-right-to-bracket"></i> Farmer Sign In</h3>
+                <p id="form-desc" style="color: var(--muted, #64748b); font-size: 0.95rem;">
+                    Sign in with your registered phone number to book soil tests and track your crop health cards.
+                </p>
+            </div>
+
+            <!-- Error Banner -->
+            <div id="auth-error" class="alert bad" style="display: none; margin-bottom: 18px;"></div>
+
+            <!-- Main Form -->
+            <form id="auth-form" onsubmit="handleAuthSubmit(event)">
+                <input type="hidden" id="auth-role" value="farmer">
+                <input type="hidden" id="auth-mode" value="login">
+
+                <!-- Registration-only fields -->
+                <div id="reg-fields" style="display: none;">
+                    <div style="margin-bottom: 14px;">
+                        <label for="reg-name"><i class="fa-solid fa-user"></i> Full Name</label>
+                        <input type="text" id="reg-name" placeholder="e.g. Ramesh Kumar">
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+                        <div>
+                            <label for="reg-state"><i class="fa-solid fa-map-location-dot"></i> State</label>
+                            <input type="text" id="reg-state" placeholder="e.g. Telangana" value="Telangana">
+                        </div>
+                        <div>
+                            <label for="reg-district"><i class="fa-solid fa-location-dot"></i> District</label>
+                            <input type="text" id="reg-district" placeholder="e.g. Hyderabad" value="Hyderabad">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Common Login/Register Fields -->
+                <div style="margin-bottom: 14px;">
+                    <label for="auth-phone"><i class="fa-solid fa-phone"></i> Mobile Phone Number</label>
+                    <input type="tel" id="auth-phone" placeholder="e.g. 9123456780" required maxlength="15" value="9123456780">
+                </div>
+
+                <div style="margin-bottom: 20px;">
+                    <label for="auth-password"><i class="fa-solid fa-lock"></i> Password</label>
+                    <input type="password" id="auth-password" placeholder="Enter your password" required value="farmer123">
+                </div>
+
+                <!-- Submit Button -->
+                <button type="submit" class="btn" id="auth-submit-btn" style="width: 100%; padding: 12px; font-size: 1.05rem;">
+                    <span class="spinner" id="auth-spinner" style="display: none;"></span>
+                    <i class="fa-solid fa-arrow-right-to-bracket"></i> <span id="auth-btn-text">Log In</span>
+                </button>
+            </form>
+
+            <!-- Mode Switcher (Login vs Sign Up) -->
+            <div style="margin-top: 18px; text-align: center; font-size: 0.95rem;">
+                <span id="mode-text">Don't have an account yet?</span>
+                <a href="javascript:void(0)" onclick="toggleMode()" id="mode-link" style="color: var(--fresh, #2b8a3e); font-weight: 600; margin-left: 6px;">Register here</a>
+            </div>
+
+            <!-- Quick Demo Credentials Box -->
+            <div style="margin-top: 26px; padding: 14px; background: var(--bg-alt, #f8fafc); border-radius: 8px; border: 1px dashed var(--border, #cbd5e1);">
+                <div style="font-size: 0.85rem; font-weight: 700; text-transform: uppercase; color: var(--muted, #64748b); margin-bottom: 8px;">
+                    <i class="fa-solid fa-key"></i> Quick Evaluation Demo Credentials:
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" class="btn ghost sm" onclick="fillDemo('farmer', '9123456780', 'farmer123')">
+                        <i class="fa-solid fa-tractor"></i> Demo Farmer (Kishan Reddy)
+                    </button>
+                    <button type="button" class="btn ghost sm" onclick="fillDemo('officer', '9876543210', 'officer123')">
+                        <i class="fa-solid fa-user-tie"></i> Demo Officer (Dr. Rajesh Sharma)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<script>
+let currentRole = "farmer";
+let currentMode = "login";
+
+function setRole(role) {
+    currentRole = role;
+    document.getElementById("auth-role").value = role;
+    const tabFarmer = document.getElementById("tab-farmer");
+    const tabOfficer = document.getElementById("tab-officer");
+
+    if (role === "farmer") {
+        tabFarmer.className = "btn sm";
+        tabOfficer.className = "btn sm ghost";
+        document.getElementById("form-title").innerHTML = `<i class="fa-solid fa-tractor"></i> Farmer Sign In`;
+        document.getElementById("form-desc").innerText = "Sign in with your phone to book soil tests and track your crop health cards.";
+        if (currentMode === "login") {
+            document.getElementById("auth-phone").value = "9123456780";
+            document.getElementById("auth-password").value = "farmer123";
+        }
+    } else {
+        tabFarmer.className = "btn sm ghost";
+        tabOfficer.className = "btn sm";
+        document.getElementById("form-title").innerHTML = `<i class="fa-solid fa-building-columns"></i> Government Officer Sign In`;
+        document.getElementById("form-desc").innerText = "Authorized access for Agricultural Officers to record soil samples and issue AI advisories.";
+        if (currentMode === "login") {
+            document.getElementById("auth-phone").value = "9876543210";
+            document.getElementById("auth-password").value = "officer123";
+        }
+    }
+}
+
+function toggleMode() {
+    currentMode = currentMode === "login" ? "register" : "login";
+    document.getElementById("auth-mode").value = currentMode;
+    const regFields = document.getElementById("reg-fields");
+    const submitText = document.getElementById("auth-btn-text");
+    const modeText = document.getElementById("mode-text");
+    const modeLink = document.getElementById("mode-link");
+    const regName = document.getElementById("reg-name");
+
+    if (currentMode === "register") {
+        regFields.style.display = "block";
+        regName.required = true;
+        submitText.innerText = `Create ${currentRole === 'farmer' ? 'Farmer' : 'Officer'} Account`;
+        modeText.innerText = "Already registered?";
+        modeLink.innerText = "Sign In here";
+    } else {
+        regFields.style.display = "none";
+        regName.required = false;
+        submitText.innerText = "Log In";
+        modeText.innerText = "Don't have an account yet?";
+        modeLink.innerText = "Register here";
+    }
+}
+
+function fillDemo(role, phone, pwd) {
+    setRole(role);
+    if (currentMode === "register") toggleMode();
+    document.getElementById("auth-phone").value = phone;
+    document.getElementById("auth-password").value = pwd;
+}
+
+async function handleAuthSubmit(e) {
+    e.preventDefault();
+    const errorBox = document.getElementById("auth-error");
+    const spinner = document.getElementById("auth-spinner");
+    const submitBtn = document.getElementById("auth-submit-btn");
+    errorBox.style.display = "none";
+    spinner.style.display = "inline-block";
+    submitBtn.disabled = true;
+
+    const phone = document.getElementById("auth-phone").value.trim();
+    const password = document.getElementById("auth-password").value;
+
+    try {
+        let endpoint = currentMode === "login" ? "/api/auth/login" : "/api/auth/register";
+        let payload = { phone, password };
+
+        if (currentMode === "register") {
+            payload.name = document.getElementById("reg-name").value.trim();
+            payload.role = currentRole;
+            payload.state = document.getElementById("reg-state").value.trim() || "Telangana";
+            payload.district = document.getElementById("reg-district").value.trim() || "Hyderabad";
+        }
+
+        const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data.detail || "Authentication failed. Please verify credentials.");
+        }
+
+        // Store session token and user details in browser
+        if (data.token) {
+            localStorage.setItem("crop_portal_token", data.token);
+            localStorage.setItem("crop_portal_user", JSON.stringify(data.user));
+        }
+
+        // Redirect based on role
+        if (data.user.role === "officer" || data.user.role === "admin") {
+            window.location.href = "/portal/officer";
+        } else {
+            window.location.href = "/portal/farmer";
+        }
+    } catch (err) {
+        errorBox.innerText = err.message;
+        errorBox.style.display = "block";
+    } finally {
+        spinner.style.display = "none";
+        submitBtn.disabled = false;
+    }
+}
+</script>
+{% endblock %}

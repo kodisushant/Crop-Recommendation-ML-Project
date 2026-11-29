@@ -5,3 +5,5 @@ __pycache__/
 node_modules/
 ngrok.exe
 *.zip
+*.db-wal
+*.db-shm

@@ -1,0 +1,367 @@
+{% extends "base.html" %}
+
+{% block title %}Government Agricultural Officer Portal{% endblock %}
+
+{% block body %}
+<!-- Page Header -->
+<div class="app-head">
+    <div class="wrap" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
+        <div>
+            <h1><i class="fa-solid fa-building-columns"></i> Government Agricultural Officer Portal</h1>
+            <p>District Soil Testing, Laboratory Entry, and Automated Crop Advisory Administration.</p>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: center;">
+            <a href="/portal/farmer" class="btn ghost sm"><i class="fa-solid fa-tractor"></i> View as Farmer</a>
+            <button class="btn ghost sm" onclick="portalLogout()"><i class="fa-solid fa-right-from-bracket"></i> Logout</button>
+        </div>
+    </div>
+</div>
+
+<main class="app">
+    <div class="wrap">
+        <!-- Officer Info & Overview Counters -->
+        <div class="grid g4" style="margin-bottom: 24px;">
+            <div class="panel" style="padding: 16px;">
+                <span style="font-size: 0.85rem; color: var(--muted, #64748b); text-transform: uppercase; font-weight: 700;">Officer Profile</span>
+                <h4 id="officer-name" style="margin: 6px 0 2px;">Loading…</h4>
+                <span id="officer-district" style="font-size: 0.85rem; color: var(--fresh, #2b8a3e);"><i class="fa-solid fa-location-dot"></i> District Officer</span>
+            </div>
+            <div class="panel" style="padding: 16px; text-align: center;">
+                <span style="font-size: 0.85rem; color: var(--muted, #64748b); text-transform: uppercase; font-weight: 700;">Total Bookings</span>
+                <h2 id="stat-total" style="margin: 6px 0 0; color: #1e293b;">0</h2>
+            </div>
+            <div class="panel" style="padding: 16px; text-align: center; border-bottom: 3px solid #f59e0b;">
+                <span style="font-size: 0.85rem; color: #b45309; text-transform: uppercase; font-weight: 700;">Pending Testing</span>
+                <h2 id="stat-pending" style="margin: 6px 0 0; color: #d97706;">0</h2>
+            </div>
+            <div class="panel" style="padding: 16px; text-align: center; border-bottom: 3px solid var(--fresh, #2b8a3e);">
+                <span style="font-size: 0.85rem; color: #15803d; text-transform: uppercase; font-weight: 700;">Completed Advisories</span>
+                <h2 id="stat-completed" style="margin: 6px 0 0; color: var(--fresh, #2b8a3e);">0</h2>
+            </div>
+        </div>
+
+        <!-- Filter & Search Controls -->
+        <div class="panel inl" style="margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+                <div>
+                    <label for="filter-status" style="font-size: 0.85rem; font-weight: 600;">Status Filter:</label>
+                    <select id="filter-status" onchange="loadOfficerTests()" style="padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border, #cbd5e1);">
+                        <option value="">All Requests</option>
+                        <option value="PENDING">Pending Testing Only</option>
+                        <option value="COMPLETED">Completed Advisories</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="filter-search" style="font-size: 0.85rem; font-weight: 600;">Search Farmer / Plot:</label>
+                    <input type="text" id="filter-search" placeholder="Type name, phone or plot…" oninput="filterTableRows()" style="padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border, #cbd5e1);">
+                </div>
+            </div>
+            <button class="btn sm ghost" onclick="loadOfficerTests()"><i class="fa-solid fa-arrows-rotate"></i> Refresh List</button>
+        </div>
+
+        <!-- Soil Test Requests Queue Table -->
+        <div class="panel tw" style="padding: 0; overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                <thead>
+                    <tr style="background: var(--bg-alt, #f8fafc); border-bottom: 2px solid var(--border, #e2e8f0);">
+                        <th style="padding: 12px 16px;">ID</th>
+                        <th style="padding: 12px 16px;">Farmer Name &amp; Phone</th>
+                        <th style="padding: 12px 16px;">Farm / Survey No.</th>
+                        <th style="padding: 12px 16px;">Area (Acres)</th>
+                        <th style="padding: 12px 16px;">District</th>
+                        <th style="padding: 12px 16px;">Status</th>
+                        <th style="padding: 12px 16px;">Lab Readings (N-P-K-pH)</th>
+                        <th style="padding: 12px 16px;">Recommended Crop</th>
+                        <th style="padding: 12px 16px; text-align: right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="tests-table-body">
+                    <tr>
+                        <td colspan="9" style="text-align: center; padding: 36px; color: var(--muted, #64748b);">
+                            <span class="spinner" style="width: 24px; height: 24px;"></span> Loading soil test requests…
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Modal: Enter Laboratory Test Results -->
+    <div id="lab-modal" class="modal-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:9999; align-items:center; justify-content:center; padding:16px;">
+        <div class="panel" style="max-width:580px; width:100%; margin:auto; background:white; position:relative; box-shadow:0 20px 25px -5px rgba(0,0,0,0.2); max-height:90vh; overflow-y:auto;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; border-bottom: 1px solid var(--border, #e2e8f0); padding-bottom: 10px;">
+                <h3 style="margin:0;"><i class="fa-solid fa-vial-circle-check"></i> Enter Soil Laboratory Results</h3>
+                <button type="button" onclick="closeLabModal()" style="background:none; border:none; font-size:1.4rem; cursor:pointer;">&times;</button>
+            </div>
+
+            <!-- Target farmer info bar -->
+            <div style="background: var(--bg-alt, #f8fafc); padding: 12px 16px; border-radius: 8px; margin-bottom: 16px;">
+                <div>Farmer: <b id="lab-farmer-name">–</b> (<span id="lab-farmer-phone">–</span>)</div>
+                <div style="font-size: 0.9rem; color: var(--muted, #64748b); margin-top: 4px;">
+                    Plot: <b id="lab-farm-name">–</b> · Area: <b id="lab-farm-acres">–</b> Acres · District: <b id="lab-farm-district">–</b>
+                </div>
+            </div>
+
+            <div id="lab-error" class="alert bad" style="display:none; margin-bottom:14px;"></div>
+
+            <form id="lab-form" onsubmit="handleLabSubmit(event)">
+                <input type="hidden" id="lab-test-id">
+
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                    <span style="font-weight: 700; font-size: 0.9rem; text-transform: uppercase; color: var(--muted, #64748b);">Nutrient Readings</span>
+                    <button type="button" class="btn ghost sm" onclick="fillLabSample(90, 42, 43, 6.5)">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> Use Sample Readings (Rice optimal)
+                    </button>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
+                    <div>
+                        <label for="l-n"><i class="fa-solid fa-flask"></i> Nitrogen (N) <small>(0–300)</small></label>
+                        <input type="number" id="l-n" min="0" max="300" step="1" required placeholder="e.g. 90">
+                    </div>
+                    <div>
+                        <label for="l-p"><i class="fa-solid fa-flask"></i> Phosphorus (P) <small>(0–300)</small></label>
+                        <input type="number" id="l-p" min="0" max="300" step="1" required placeholder="e.g. 42">
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
+                    <div>
+                        <label for="l-k"><i class="fa-solid fa-flask"></i> Potassium (K) <small>(0–400)</small></label>
+                        <input type="number" id="l-k" min="0" max="400" step="1" required placeholder="e.g. 43">
+                    </div>
+                    <div>
+                        <label for="l-ph"><i class="fa-solid fa-droplet"></i> Soil pH <small>(0–14)</small></label>
+                        <input type="number" id="l-ph" min="0" max="14" step="0.1" required placeholder="e.g. 6.5">
+                    </div>
+                </div>
+
+                <div style="margin-bottom: 20px;">
+                    <label for="l-notes">Testing Notes / Soil Officer Remarks</label>
+                    <input type="text" id="l-notes" placeholder="e.g. Certified by District Lab sample batch #402" value="Certified by District Soil Testing Laboratory.">
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 10px;">
+                    <button type="button" class="btn ghost" onclick="closeLabModal()">Cancel</button>
+                    <button type="submit" class="btn" id="lab-submit-btn">
+                        <span class="spinner" id="lab-spinner" style="display:none;"></span>
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> Run AI Analysis &amp; Generate Advisory
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+
+<script>
+let currentOfficer = null;
+let allTests = [];
+
+async function checkOfficerAuth() {
+    try {
+        const res = await fetch("/api/auth/me");
+        if (!res.ok) throw new Error("Unauthorized");
+        currentOfficer = await res.json();
+
+        if (currentOfficer.role !== "officer" && currentOfficer.role !== "admin") {
+            window.location.href = "/portal/farmer";
+            return;
+        }
+
+        document.getElementById("officer-name").innerText = currentOfficer.name;
+        document.getElementById("officer-district").innerHTML = `<i class="fa-solid fa-location-dot"></i> ${currentOfficer.district}, ${currentOfficer.state}`;
+
+        loadOfficerTests();
+    } catch (e) {
+        window.location.href = "/login";
+    }
+}
+
+async function loadOfficerTests() {
+    const tbody = document.getElementById("tests-table-body");
+    const statusFilter = document.getElementById("filter-status").value;
+
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align: center; padding: 36px; color: var(--muted, #64748b);"><span class="spinner" style="width: 24px; height: 24px;"></span> Loading soil test requests…</td></tr>`;
+
+    try {
+        let url = "/api/officer/tests";
+        if (statusFilter) url += `?status=${encodeURIComponent(statusFilter)}`;
+
+        const res = await fetch(url);
+        const data = await res.json();
+        allTests = data.tests || [];
+
+        // Update stats
+        const total = allTests.length;
+        const pending = allTests.filter(t => t.status === "PENDING").length;
+        const completed = allTests.filter(t => t.status === "COMPLETED").length;
+
+        document.getElementById("stat-total").innerText = total;
+        document.getElementById("stat-pending").innerText = pending;
+        document.getElementById("stat-completed").innerText = completed;
+
+        renderTable(allTests);
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align: center; padding: 24px; color: #b91c1c;">Could not load tests queue. Please refresh.</td></tr>`;
+    }
+}
+
+function renderTable(tests) {
+    const tbody = document.getElementById("tests-table-body");
+
+    if (tests.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align: center; padding: 36px; color: var(--muted, #64748b);"><i class="fa-solid fa-check-double"></i> No soil test requests matching filter.</td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = tests.map(t => {
+        const isCompleted = t.status === "COMPLETED";
+        const hasLab = t.N !== null && t.N !== undefined;
+        const labText = hasLab ? `N:${t.N} | P:${t.P} | K:${t.K} | pH:${t.ph}` : `<span style="color:var(--muted,#94a3b8);">Awaiting Lab</span>`;
+        const cropText = isCompleted ? `<span class="badge b-ok">${(t.recommended_crop || 'Rice').toUpperCase()} (${t.suitability_score || 85}%)</span>` : `<span style="color:var(--muted,#94a3b8);">–</span>`;
+
+        return `
+            <tr style="border-bottom: 1px solid var(--border, #e2e8f0);">
+                <td style="padding: 12px 16px; font-weight: 700;">#${t.id}</td>
+                <td style="padding: 12px 16px;">
+                    <b>${t.farmer_name || 'Farmer'}</b>
+                    <div style="font-size: 0.85rem; color: var(--muted, #64748b);">${t.farmer_phone || '–'}</div>
+                </td>
+                <td style="padding: 12px 16px;">${t.farm_name}</td>
+                <td style="padding: 12px 16px;">${t.land_area_acres} ac</td>
+                <td style="padding: 12px 16px;">${t.district}</td>
+                <td style="padding: 12px 16px;">
+                    <span class="badge ${isCompleted ? 'b-ok' : 'b-warn'}">${t.status}</span>
+                </td>
+                <td style="padding: 12px 16px; font-size: 0.9rem;">${labText}</td>
+                <td style="padding: 12px 16px;">${cropText}</td>
+                <td style="padding: 12px 16px; text-align: right;">
+                    <div style="display: flex; gap: 6px; justify-content: flex-end;">
+                        ${!isCompleted ? `
+                            <button class="btn sm" onclick="openLabModal(${t.id})">
+                                <i class="fa-solid fa-vial-circle-check"></i> Enter Lab Results
+                            </button>
+                        ` : `
+                            <button class="btn ghost sm" onclick="openLabModal(${t.id})" title="Re-enter / Update Lab Results">
+                                <i class="fa-solid fa-pen-to-square"></i> Re-test
+                            </button>
+                        `}
+                        <button class="btn ghost sm" style="color: #b91c1c;" onclick="deleteTestRecord(${t.id})" title="Delete Request (CRUD)">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+function filterTableRows() {
+    const q = document.getElementById("filter-search").value.toLowerCase();
+    if (!q) {
+        renderTable(allTests);
+        return;
+    }
+    const filtered = allTests.filter(t => 
+        (t.farmer_name && t.farmer_name.toLowerCase().includes(q)) ||
+        (t.farmer_phone && t.farmer_phone.includes(q)) ||
+        (t.farm_name && t.farm_name.toLowerCase().includes(q)) ||
+        (t.district && t.district.toLowerCase().includes(q))
+    );
+    renderTable(filtered);
+}
+
+function openLabModal(testId) {
+    const test = allTests.find(t => t.id === testId);
+    if (!test) return;
+
+    document.getElementById("lab-test-id").value = test.id;
+    document.getElementById("lab-farmer-name").innerText = test.farmer_name || "Farmer";
+    document.getElementById("lab-farmer-phone").innerText = test.farmer_phone || "";
+    document.getElementById("lab-farm-name").innerText = test.farm_name;
+    document.getElementById("lab-farm-acres").innerText = test.land_area_acres;
+    document.getElementById("lab-farm-district").innerText = test.district;
+
+    document.getElementById("l-n").value = test.N !== null ? test.N : 90;
+    document.getElementById("l-p").value = test.P !== null ? test.P : 42;
+    document.getElementById("l-k").value = test.K !== null ? test.K : 43;
+    document.getElementById("l-ph").value = test.ph !== null ? test.ph : 6.5;
+
+    document.getElementById("lab-error").style.display = "none";
+    document.getElementById("lab-modal").style.display = "flex";
+}
+
+function closeLabModal() {
+    document.getElementById("lab-modal").style.display = "none";
+}
+
+function fillLabSample(n, p, k, ph) {
+    document.getElementById("l-n").value = n;
+    document.getElementById("l-p").value = p;
+    document.getElementById("l-k").value = k;
+    document.getElementById("l-ph").value = ph;
+}
+
+async function handleLabSubmit(e) {
+    e.preventDefault();
+    const btn = document.getElementById("lab-submit-btn");
+    const spinner = document.getElementById("lab-spinner");
+    const errorBox = document.getElementById("lab-error");
+    btn.disabled = true;
+    spinner.style.display = "inline-block";
+    errorBox.style.display = "none";
+
+    const testId = document.getElementById("lab-test-id").value;
+    const payload = {
+        N: parseFloat(document.getElementById("l-n").value),
+        P: parseFloat(document.getElementById("l-p").value),
+        K: parseFloat(document.getElementById("l-k").value),
+        ph: parseFloat(document.getElementById("l-ph").value),
+        notes: document.getElementById("l-notes").value.trim()
+    };
+
+    try {
+        const res = await fetch(`/api/officer/tests/${testId}/submit-results`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to submit lab results.");
+
+        closeLabModal();
+        loadOfficerTests();
+    } catch (err) {
+        errorBox.innerText = err.message;
+        errorBox.style.display = "block";
+    } finally {
+        btn.disabled = false;
+        spinner.style.display = "none";
+    }
+}
+
+async function deleteTestRecord(testId) {
+    if (!confirm(`Are you sure you want to permanently delete Soil Test Request #${testId}?`)) return;
+
+    try {
+        const res = await fetch(`/api/officer/tests/${testId}`, { method: "DELETE" });
+        if (!res.ok) throw new Error("Delete failed");
+        loadOfficerTests();
+    } catch (err) {
+        alert("Could not delete record.");
+    }
+}
+
+async function portalLogout() {
+    try {
+        await fetch("/api/auth/logout", { method: "POST" });
+        localStorage.removeItem("crop_portal_token");
+        localStorage.removeItem("crop_portal_user");
+    } finally {
+        window.location.href = "/login";
+    }
+}
+
+document.addEventListener("DOMContentLoaded", checkOfficerAuth);
+</script>
+{% endblock %}

@@ -124,7 +124,7 @@ def run_predict(v):
 
 # ---------- pages ----------
 PAGES = {
-    "": "index",
+    "home": "index",
     "dashboard": "dashboard",
     "recommendation": "recommendation",
     "ideal-conditions": "ideal_conditions",
@@ -137,6 +137,7 @@ PAGES = {
     "rotation": "rotation",
     "model-performance": "model_performance",
     "government-schemes": "schemes",
+    "login": "login",
 }
 
 
@@ -148,6 +149,22 @@ def _page(name):
 
 for path, name in PAGES.items():
     app.add_api_route("/" + path, _page(name), methods=["GET"], include_in_schema=False)
+
+@app.get("/portal/farmer", include_in_schema=False)
+def farmer_portal_page(request: Request):
+    return templates.TemplateResponse(request, "farmer_portal.html", {"page": "farmer_portal"})
+
+@app.get("/portal/officer", include_in_schema=False)
+def officer_portal_page(request: Request):
+    return templates.TemplateResponse(request, "officer_portal.html", {"page": "officer_portal"})
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/docs")
+
+# Mount Portal API Routes (Authentication, Farmer Bookings, Officer Lab Advisory CRUD)
+from .portal_routes import router as portal_router
+app.include_router(portal_router)
 
 @app.get("/health", include_in_schema=False)
 def health(): return {"status": "ok"}
