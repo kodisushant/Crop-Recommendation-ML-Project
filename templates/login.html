@@ -61,11 +61,13 @@
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
                         <div>
                             <label for="reg-state"><i class="fa-solid fa-map-location-dot"></i> State</label>
-                            <input type="text" id="reg-state" placeholder="e.g. Telangana" value="Telangana">
+                            <input type="text" id="reg-state" list="reg-states-list" placeholder="Choose or type State" autocomplete="off" oninput="onStateInputChange(this.value)" onchange="onStateInputChange(this.value)">
+                            <datalist id="reg-states-list"></datalist>
                         </div>
                         <div>
                             <label for="reg-district"><i class="fa-solid fa-location-dot"></i> District</label>
-                            <input type="text" id="reg-district" placeholder="e.g. Hyderabad" value="Hyderabad">
+                            <input type="text" id="reg-district" list="reg-districts-list" placeholder="Choose or type District" autocomplete="off">
+                            <datalist id="reg-districts-list"></datalist>
                         </div>
                     </div>
                 </div>
@@ -208,6 +210,9 @@ async function handleAuthSubmit(e) {
             throw new Error(data.detail || "Authentication failed. Please verify credentials.");
         }
 
+        // Clear previous user's cached recommendation
+        localStorage.removeItem("ca_last_result");
+
         // Store session token and user details in browser
         if (data.token) {
             localStorage.setItem("crop_portal_token", data.token);
@@ -228,6 +233,42 @@ async function handleAuthSubmit(e) {
         submitBtn.disabled = false;
     }
 }
+
+async function initLocationDropdowns() {
+    try {
+        const res = await fetch("/states");
+        if (res.ok) {
+            const data = await res.json();
+            const states = data.states || [];
+            const dl = document.getElementById("reg-states-list");
+            if (dl) {
+                dl.innerHTML = states.map(s => `<option value="${s}">${s}</option>`).join("");
+            }
+        }
+    } catch (e) {
+        console.warn("Could not load states", e);
+    }
+}
+
+async function onStateInputChange(stateVal) {
+    stateVal = (stateVal || "").trim();
+    const distDl = document.getElementById("reg-districts-list");
+    if (!distDl) return;
+    distDl.innerHTML = "";
+    if (!stateVal) return;
+
+    try {
+        const res = await fetch(`/districts?state=${encodeURIComponent(stateVal)}`);
+        if (res.ok) {
+            const districts = await res.json();
+            distDl.innerHTML = districts.map(d => `<option value="${d}">${d}</option>`).join("");
+        }
+    } catch (e) {
+        console.warn("Could not load districts for " + stateVal, e);
+    }
+}
+
+document.addEventListener("DOMContentLoaded", initLocationDropdowns);
 </script>
 {% endblock %}
 

@@ -1,4 +1,4 @@
-"""Authentication and Role-Based Authorization module for Crop Advisor Portal.
+r"""Authentication and Role-Based Authorization module for Crop Advisor Portal.
 
 Implements cryptographically signed session tokens, password verification,
 and FastAPI role-checking dependencies for Farmer, Officer, and Admin.

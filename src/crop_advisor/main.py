@@ -126,7 +126,6 @@ def run_predict(v):
 PAGES = {
     "home": "index",
     "dashboard": "dashboard",
-    "recommendation": "recommendation",
     "ideal-conditions": "ideal_conditions",
     "land-check": "land_check",
     "fertilizer": "fertilizer",
@@ -154,6 +153,10 @@ for path, name in PAGES.items():
 @app.get("/portal/farmer", include_in_schema=False)
 def farmer_portal_page(request: Request):
     return templates.TemplateResponse(request, "farmer_portal.html", {"page": "farmer_portal"})
+
+@app.get("/recommendation", include_in_schema=False)
+def redirect_recommendation():
+    return RedirectResponse(url="/farmer")
 
 @app.get("/officer", include_in_schema=False)
 @app.get("/portal/officer", include_in_schema=False)

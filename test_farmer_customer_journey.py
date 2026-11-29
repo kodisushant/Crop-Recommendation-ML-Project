@@ -20,6 +20,28 @@ def test_farmer_customer_journey():
     print("🌾 SIMULATING CUSTOMER (FARMER) END-TO-END EXPERIENCE 🌾")
     print("==================================================================")
 
+    # 0. Test Brand-New Farmer Registration (Zero Tests Initially)
+    print("\n[Step 0] New Farmer registers: Ramesh Patel (Telangana, Rangareddy)")
+    import time
+    new_phone = f"99{int(time.time()) % 100000000:08d}"
+    reg_resp = Response()
+    reg_result = PR.register(PR.RegisterRequest(
+        name="Ramesh Patel",
+        phone=new_phone,
+        password="password123",
+        role="farmer",
+        state="Telangana",
+        district="Hyderabad"
+    ), reg_resp)
+    assert reg_result["status"] == "ok"
+    new_farmer = reg_result["user"]
+    print(f"✓ New farmer registered successfully: {new_farmer['name']} (Phone: {new_farmer['phone']})")
+
+    # Verify new farmer has 0 tests and NO fake results
+    new_farmer_tests = PR.get_farmer_tests(user=new_farmer)
+    assert new_farmer_tests["count"] == 0
+    print("✓ Confirmed: Brand-new farmer has 0 soil tests on record (no premature results shown)")
+
     # 1. Customer visits login page and submits credentials
     print("\n[Step 1] Farmer visits login and enters phone: 9123456780, password: farmer123")
     resp = Response()
