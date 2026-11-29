@@ -680,65 +680,80 @@ pageControllers.index = async function () {
 pageControllers.dashboard = function () {};
 
 // ----------------------------------------------------------------------------
-// 4.3 Crop Recommendation Page
+// 4.3 Crop Recommendation Page (Results-First View for Farmers)
 // ----------------------------------------------------------------------------
 pageControllers.recommendation = async function () {
-    const stateInput = getElement("#state");
-    const stateSuggestions = getElement("#state-suggestions");
-    const districtInput = getElement("#district");
-    const districtSuggestions = getElement("#district-suggestions");
-    const fillExampleBtn = getElement("#fill-example");
-    const formElement = getElement("#predict-form");
+    const resultContainer = getElement("#result");
 
-    // 1. Restore saved soil inputs
-    restoreFieldInputs(["N", "P", "K", "ph"]);
-
-    // 2. Setup State & District autocomplete
-    const locationPicker = setupLocationAutocomplete({
-        stateInput,
-        stateSuggestions,
-        districtInput,
-        districtSuggestions
-    });
-
-    // 3. Pre-fill typical Rice example values
-    if (fillExampleBtn) {
-        fillExampleBtn.onclick = async function () {
-            ["N", "P", "K", "ph"].forEach(key => {
-                const def = FIELD_DEFINITIONS[key];
-                const input = getElement("#f-" + key);
-                if (input) input.value = def.defaultValue;
-            });
-            await locationPicker.setStateAndDistrict("Telangana", "Hyderabad");
-            showToast("Example values loaded (Rice in Hyderabad, Telangana)");
-        };
+    function updateAdvisorySummary(result, soil) {
+        const soilSum = getElement("#advisory-soil-summary");
+        const locSum = getElement("#advisory-location-summary");
+        if (soil && soilSum) {
+            soilSum.innerText = `Soil Parameters: Nitrogen (N): ${soil.N} · Phosphorus (P): ${soil.P} · Potassium (K): ${soil.K} · pH: ${soil.ph}`;
+        }
+        if (result && result.location && locSum) {
+            locSum.innerHTML = `<i class="fa-solid fa-location-dot"></i> District: ${result.location.district}, ${result.location.state}`;
+        }
     }
 
-    // 4. Form submit handler
-    formElement.onsubmit = function (event) {
-        event.preventDefault();
-        locationPicker.hideAll();
-        const submitButton = getElement("#go");
+    async function loadRecommendationResults() {
+        // 1. Try to load cached result for instant rendering on page load & refresh
+        let cachedResult = null;
+        try {
+            const raw = localStorage.getItem("ca_last_result");
+            if (raw) {
+                cachedResult = JSON.parse(raw);
+                displayRecommendationResult(cachedResult);
+                updateAdvisorySummary(cachedResult);
+            }
+        } catch (e) {
+            console.warn("Could not parse cached recommendation result", e);
+        }
 
-        executeWithLoadingState(submitButton, async function () {
-            const location = await locationPicker.validateSelection();
+        // 2. Check if a farmer is logged in and has completed lab test records
+        let soilData = { N: 90, P: 42, K: 43, ph: 6.5, state: "Telangana", district: "Hyderabad" };
+        try {
+            const res = await fetch("/api/farmer/my-tests");
+            if (res.ok) {
+                const data = await res.json();
+                const completed = (data.tests || []).find(t => t.status === "COMPLETED" && t.N !== null);
+                if (completed) {
+                    soilData = {
+                        N: completed.N,
+                        P: completed.P,
+                        K: completed.K,
+                        ph: completed.ph,
+                        state: completed.state,
+                        district: completed.district
+                    };
+                }
+            }
+        } catch (e) {
+            // Unauthenticated or network error, fallback to default/cached
+        }
 
-            const conditionsPayload = readFormFeatures(["N", "P", "K", "ph"]);
-            conditionsPayload.location = {
-                state: location.state,
-                district: location.district
+        // 3. Fetch fresh prediction from backend
+        try {
+            const payload = {
+                N: soilData.N,
+                P: soilData.P,
+                K: soilData.K,
+                ph: soilData.ph,
+                location: { state: soilData.state, district: soilData.district }
             };
+            const freshResult = await fetchApi("/predict", payload);
+            localStorage.setItem("ca_last_result", JSON.stringify(freshResult));
+            displayRecommendationResult(freshResult);
+            updateAdvisorySummary(freshResult, soilData);
+        } catch (err) {
+            if (!cachedResult && resultContainer) {
+                resultContainer.innerHTML = `<div class="alert bad">Could not load recommendation results. Please verify your connection.</div>`;
+            }
+        }
+    }
 
-            // Send to FastAPI /predict
-            const predictionResult = await fetchApi("/predict", conditionsPayload);
-
-            // Display results in UI
-            displayRecommendationResult(predictionResult);
-
-            // Smooth scroll to result
-            getElement("#result").scrollIntoView({ behavior: "smooth", block: "start" });
-        });
-    };
+    window.refreshRecommendation = loadRecommendationResults;
+    await loadRecommendationResults();
 };
 
 /**

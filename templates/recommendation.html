@@ -1,122 +1,47 @@
 {% extends "base.html" %}
 
-{% block title %}Crop Recommendation{% endblock %}
+{% block title %}Crop Recommendation Dashboard{% endblock %}
 
 {% block body %}
 <!-- Page Header -->
 <div class="app-head">
     <div class="wrap">
-        <h1>Crop Recommendation</h1>
-        <p>Enter soil values and select your district. Current temperature, humidity, and precipitation are fetched automatically for the recommendation.</p>
+        <h1><i class="fa-solid fa-chart-line"></i> Crop Recommendation Dashboard</h1>
+        <p>AI-Powered Crop Recommendation &amp; Land Suitability Insights based on certified Soil Health readings.</p>
     </div>
 </div>
 
 <!-- Main Application Content -->
 <main class="app">
     <div class="wrap">
-        <div class="two">
-            <!-- Input Form Section -->
-            <form id="predict-form" novalidate>
-                <!-- Group 1: Soil Nutrients -->
-                <div class="panel">
-                    <h3><i class="fa-solid fa-seedling"></i> Soil Nutrients</h3>
-                    <div class="fg">
-                        <!-- Nitrogen Field -->
-                        <div>
-                            <label for="f-N">
-                                <i class="fa-solid fa-flask"></i> Nitrogen (N) <small>(dataset units)</small>
-                            </label>
-                            <input type="number" id="f-N" name="N" min="0" max="300" step="1" value="90" required>
-                            <div class="hint">Soil nitrogen content · 0–300</div>
-                            <div class="err" id="e-f-N"></div>
-                        </div>
-
-                        <!-- Phosphorus Field -->
-                        <div>
-                            <label for="f-P">
-                                <i class="fa-solid fa-flask"></i> Phosphorus (P) <small>(dataset units)</small>
-                            </label>
-                            <input type="number" id="f-P" name="P" min="0" max="300" step="1" value="42" required>
-                            <div class="hint">Soil phosphorus content · 0–300</div>
-                            <div class="err" id="e-f-P"></div>
-                        </div>
-
-                        <!-- Potassium Field -->
-                        <div>
-                            <label for="f-K">
-                                <i class="fa-solid fa-flask"></i> Potassium (K) <small>(dataset units)</small>
-                            </label>
-                            <input type="number" id="f-K" name="K" min="0" max="400" step="1" value="43" required>
-                            <div class="hint">Soil potassium content · 0–400</div>
-                            <div class="err" id="e-f-K"></div>
-                        </div>
-                    </div>
+        <!-- Certified Soil Health Summary Bar with What-If Simulation Link -->
+        <div class="panel" style="margin-bottom: 24px; padding: 18px 24px; background: var(--bg-alt, #f8fafc); border-left: 4px solid var(--fresh, #2b8a3e); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            <div>
+                <div style="font-weight: 700; font-size: 0.85rem; text-transform: uppercase; color: var(--fresh, #2b8a3e); margin-bottom: 4px;">
+                    <i class="fa-solid fa-certificate"></i> Certified Soil Health Baseline
                 </div>
-
-                <!-- Group 2: Soil Properties -->
-                <div class="panel">
-                    <h3><i class="fa-solid fa-vial"></i> Soil Properties</h3>
-                    <div class="fg">
-                        <!-- Soil pH Field -->
-                        <div>
-                            <label for="f-ph">
-                                <i class="fa-solid fa-droplet"></i> Soil pH <small>(0–14)</small>
-                            </label>
-                            <input type="number" id="f-ph" name="ph" min="0" max="14" step="0.1" value="6.5" required>
-                            <div class="hint">Acidity (7 = neutral) · 0–14</div>
-                            <div class="err" id="e-f-ph"></div>
-                        </div>
-                    </div>
+                <div id="advisory-soil-summary" style="font-size: 1.05rem; font-weight: 600;">
+                    Soil Parameters: Nitrogen (N): 90 · Phosphorus (P): 42 · Potassium (K): 43 · pH: 6.5
                 </div>
-
-                <!-- Group 3: Location and automatic weather -->
-                <div class="panel">
-                    <h3><i class="fa-solid fa-location-dot"></i> Location &amp; Current Weather</h3>
-
-                    <!-- State Input with Auto Suggestion -->
-                    <div class="city-ac" style="width:100%;max-width:none;margin-bottom:14px">
-                        <label for="state">State / UT</label>
-                        <input type="text" id="state" name="state" autocomplete="off"
-                            placeholder="Type or click to search State (e.g. Telangana, Maharashtra)" role="combobox"
-                            aria-autocomplete="list" aria-controls="state-suggestions" aria-expanded="false" required>
-                        <ul id="state-suggestions" class="ac-list" role="listbox" aria-label="State suggestions" hidden>
-                        </ul>
-                    </div>
-
-                    <!-- District Input with Auto Suggestion -->
-                    <div class="city-ac" style="width:100%;max-width:none">
-                        <label for="district">District</label>
-                        <input type="text" id="district" name="district" autocomplete="off"
-                            placeholder="Type or click to search District (e.g. Hyderabad, Warangal)" role="combobox"
-                            aria-autocomplete="list" aria-controls="district-suggestions" aria-expanded="false"
-                            required>
-                        <ul id="district-suggestions" class="ac-list" role="listbox" aria-label="District suggestions"
-                            hidden></ul>
-                    </div>
-
-                    <div class="hint">Type or click to see auto suggestions for State and District. Temperature,
-                        humidity, and rainfall are retrieved automatically when you recommend.</div>
+                <div id="advisory-location-summary" style="color: var(--muted, #64748b); font-size: 0.9rem; margin-top: 3px;">
+                    <i class="fa-solid fa-location-dot"></i> Tested Location: Hyderabad, Telangana
                 </div>
+            </div>
+            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                <a href="/what-if" class="btn ghost sm" style="white-space: nowrap;">
+                    <i class="fa-solid fa-sliders"></i> Simulate Changes in What-If
+                </a>
+                <button type="button" class="btn ghost sm" onclick="window.refreshRecommendation ? window.refreshRecommendation() : location.reload();">
+                    <i class="fa-solid fa-arrows-rotate"></i> Refresh
+                </button>
+            </div>
+        </div>
 
-                <!-- Action Buttons -->
-                <div class="inl">
-                    <button class="btn" id="go" type="submit">
-                        <span class="spinner"></span>
-                        <i class="fa-solid fa-wand-magic-sparkles"></i> Recommend crop
-                    </button>
-                    <button type="button" class="btn ghost" id="fill-example">
-                        <i class="fa-solid fa-flask-vial"></i> Use example
-                    </button>
-                </div>
-            </form>
-
-            <!-- Results Section -->
-            <div id="result">
-                <div class="panel">
-                    <div class="empty">
-                        <i class="fa-solid fa-seedling"></i>Your results will appear here.
-                    </div>
-                </div>
+        <!-- Full-Width Results Dashboard Container -->
+        <div id="result" style="width: 100%;">
+            <div class="panel" style="text-align: center; padding: 48px;">
+                <span class="spinner" style="width: 32px; height: 32px; border-width: 3px;"></span>
+                <p style="margin-top: 14px; color: var(--muted, #64748b);">Loading your crop recommendation dashboard…</p>
             </div>
         </div>
     </div>

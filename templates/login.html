@@ -2,6 +2,18 @@
 
 {% block title %}Government Agricultural Portal Login{% endblock %}
 
+{% block nav %}
+<!-- Minimal Header for Login Page (No Top Dashboard / No Menu Links) -->
+<header class="nav" style="background: white; border-bottom: 1px solid var(--border, #e2e8f0); padding: 8px 0;">
+    <div class="wrap" style="display: flex; justify-content: center; align-items: center;">
+        <div class="brand" style="display: flex; align-items: center; gap: 10px; font-size: 1.25rem;">
+            <img src="/static/images/logo.svg" alt="Crop Advisor Logo">
+            <span>CROP ADVISOR</span>
+        </div>
+    </div>
+</header>
+{% endblock %}
+
 {% block body %}
 <div class="app-head">
     <div class="wrap">
@@ -217,4 +229,12 @@ async function handleAuthSubmit(e) {
     }
 }
 </script>
+{% endblock %}
+
+{% block footer %}
+<footer style="margin-top: 40px; padding: 20px 0; border-top: 1px solid var(--border, #e2e8f0); text-align: center; color: var(--muted, #64748b); font-size: 0.85rem;">
+    <div class="wrap">
+        Crop Advisor &bull; Agricultural Extension &amp; Farmer Assistance Portal
+    </div>
+</footer>
 {% endblock %}

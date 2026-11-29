@@ -2,16 +2,33 @@
 
 {% block title %}Government Agricultural Officer Portal{% endblock %}
 
+{% block nav %}
+<!-- Dedicated Officer Navigation Bar (No Public Tools / Dashboard) -->
+<header class="nav" style="background: white; border-bottom: 2px solid var(--border, #e2e8f0); padding: 8px 0;">
+    <div class="wrap" style="display: flex; justify-content: space-between; align-items: center;">
+        <div class="brand" style="display: flex; align-items: center; gap: 10px;">
+            <img src="/static/images/logo.svg" alt="Crop Advisor Logo">
+            <span>OFFICER LAB &amp; SOIL TESTING PORTAL</span>
+        </div>
+        <div style="display: flex; gap: 12px; align-items: center;">
+            <span style="font-size: 0.9rem; font-weight: 600; color: var(--fresh, #2b8a3e);">
+                <i class="fa-solid fa-user-tie"></i> <span id="nav-officer-name">Agricultural Extension Officer</span>
+            </span>
+            <button class="btn ghost sm" onclick="portalLogout()"><i class="fa-solid fa-right-from-bracket"></i> Logout</button>
+        </div>
+    </div>
+</header>
+{% endblock %}
+
 {% block body %}
 <!-- Page Header -->
 <div class="app-head">
     <div class="wrap" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
         <div>
-            <h1><i class="fa-solid fa-building-columns"></i> Government Agricultural Officer Portal</h1>
-            <p>District Soil Testing, Laboratory Entry, and Automated Crop Advisory Administration.</p>
+            <h1><i class="fa-solid fa-building-columns"></i> Soil Testing &amp; Advisory Queue</h1>
+            <p>Review farmer soil testing requests, enter laboratory values ($N, P, K, \text{pH}$), and submit automated advisory reports.</p>
         </div>
         <div style="display: flex; gap: 10px; align-items: center;">
-            <a href="/portal/farmer" class="btn ghost sm"><i class="fa-solid fa-tractor"></i> View as Farmer</a>
             <button class="btn ghost sm" onclick="portalLogout()"><i class="fa-solid fa-right-from-bracket"></i> Logout</button>
         </div>
     </div>
@@ -169,6 +186,8 @@ async function checkOfficerAuth() {
         }
 
         document.getElementById("officer-name").innerText = currentOfficer.name;
+        const navName = document.getElementById("nav-officer-name");
+        if (navName) navName.innerText = currentOfficer.name;
         document.getElementById("officer-district").innerHTML = `<i class="fa-solid fa-location-dot"></i> ${currentOfficer.district}, ${currentOfficer.state}`;
 
         loadOfficerTests();
@@ -364,4 +383,12 @@ async function portalLogout() {
 
 document.addEventListener("DOMContentLoaded", checkOfficerAuth);
 </script>
+{% endblock %}
+
+{% block footer %}
+<footer style="margin-top: 40px; padding: 20px 0; border-top: 1px solid var(--border, #e2e8f0); text-align: center; color: var(--muted, #64748b); font-size: 0.85rem;">
+    <div class="wrap">
+        Department of Agriculture &amp; Farmers Welfare &bull; Soil Health &amp; Advisory Administration Portal
+    </div>
+</footer>
 {% endblock %}
