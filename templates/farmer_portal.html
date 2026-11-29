@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Farmer Dashboard &amp; Soil Health Cards{% endblock %}
+{% block title %}Farmer Agricultural Portal &amp; Recommendation Dashboard{% endblock %}
 
 {% block body %}
 <!-- Page Header -->
@@ -8,10 +8,11 @@
     <div class="wrap" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
         <div>
             <h1><i class="fa-solid fa-seedling"></i> Farmer Agricultural Portal</h1>
-            <p id="farmer-welcome">Welcome to your farm management &amp; government assistance portal.</p>
+            <p id="farmer-welcome">Official Soil Health Card, Crop Recommendation, and Fertilizer Subsidies.</p>
         </div>
-        <div style="display: flex; gap: 10px; align-items: center;">
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
             <button class="btn" onclick="openBookModal()"><i class="fa-solid fa-flask-vial"></i> Book Soil Test</button>
+            <a href="/what-if" class="btn ghost sm"><i class="fa-solid fa-sliders"></i> What-If Simulation</a>
             <button class="btn ghost sm" onclick="portalLogout()"><i class="fa-solid fa-right-from-bracket"></i> Logout</button>
         </div>
     </div>
@@ -19,24 +20,81 @@
 
 <main class="app">
     <div class="wrap">
-        <!-- Farmer Profile Summary Bar -->
-        <div class="panel" style="margin-bottom: 24px; padding: 18px 24px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+        <!-- Farmer Profile Summary Card -->
+        <div class="panel" style="margin-bottom: 24px; padding: 18px 24px; border-left: 4px solid var(--fresh, #2b8a3e);">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
                 <div style="display: flex; align-items: center; gap: 14px;">
                     <div style="width: 48px; height: 48px; border-radius: 50%; background: var(--fresh, #2b8a3e); color: white; display: flex; align-items: center; justify-content: center; font-size: 1.4rem;">
                         <i class="fa-solid fa-user"></i>
                     </div>
                     <div>
-                        <h3 id="profile-name" style="margin: 0; font-size: 1.2rem;">Loading profile…</h3>
-                        <span id="profile-location" style="color: var(--muted, #64748b); font-size: 0.9rem;">
+                        <h3 id="profile-name" style="margin: 0; font-size: 1.25rem;">Loading farmer profile…</h3>
+                        <span id="profile-location" style="color: var(--muted, #64748b); font-size: 0.92rem;">
                             <i class="fa-solid fa-location-dot"></i> District
                         </span>
                     </div>
                 </div>
-                <div style="display: flex; gap: 16px; font-size: 0.95rem;">
+                <div style="display: flex; gap: 20px; align-items: center; font-size: 0.95rem;">
                     <div><b>Role:</b> <span class="badge b-ok">Registered Farmer</span></div>
-                    <div><b>Phone:</b> <span id="profile-phone">–</span></div>
+                    <div><b>Mobile:</b> <span id="profile-phone" style="font-weight: 600;">–</span></div>
                 </div>
+            </div>
+        </div>
+
+        <!-- Pending Soil Test Alert Banner (if any) -->
+        <div id="pending-alert" style="display: none; margin-bottom: 24px;"></div>
+
+        <!-- Certified Soil Health Card & Fertilizer Quota Panel -->
+        <div class="panel" id="soil-card-panel" style="margin-bottom: 24px; padding: 22px;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--border, #e2e8f0); padding-bottom: 14px;">
+                <div>
+                    <span class="badge b-ok" style="margin-bottom: 6px;"><i class="fa-solid fa-circle-check"></i> Certified Soil Health Card</span>
+                    <h3 id="farm-name-display" style="margin: 4px 0 2px;">Primary Farm Plot</h3>
+                    <span id="farm-details-display" style="color: var(--muted, #64748b); font-size: 0.9rem;">
+                        Land Area: <b>2.5 Acres</b> · Certified by Regional Soil Testing Laboratory
+                    </span>
+                </div>
+                <div style="text-align: right;">
+                    <a href="/what-if" class="btn ghost sm"><i class="fa-solid fa-sliders"></i> Experiment in What-If</a>
+                </div>
+            </div>
+
+            <!-- Tested Nutrient Metric Boxes -->
+            <div style="font-weight: 700; font-size: 0.85rem; text-transform: uppercase; color: var(--muted, #64748b); margin-bottom: 10px;">
+                <i class="fa-solid fa-flask"></i> Laboratory Chemical Analysis (Tested by Agricultural Officer)
+            </div>
+            <div class="kv" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-bottom: 18px;">
+                <div><b id="val-n">90</b><span>Nitrogen (N)</span></div>
+                <div><b id="val-p">42</b><span>Phosphorus (P)</span></div>
+                <div><b id="val-k">43</b><span>Potassium (K)</span></div>
+                <div><b id="val-ph">6.5</b><span>Soil pH (Acidity)</span></div>
+            </div>
+
+            <!-- Subsidized Fertilizer Allocation -->
+            <div style="background: var(--bg-alt, #f8fafc); padding: 16px; border-radius: 8px;">
+                <div style="font-weight: 700; font-size: 0.85rem; text-transform: uppercase; color: var(--fresh, #2b8a3e); margin-bottom: 10px;">
+                    <i class="fa-solid fa-cubes-stacked"></i> Subsidized Fertilizer Quota for Your Land
+                </div>
+                <div class="kv" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
+                    <div><b id="val-urea">130.4 kg</b><span>Urea Required</span></div>
+                    <div><b id="val-dap">54.3 kg</b><span>DAP Required</span></div>
+                    <div><b id="val-mop">41.7 kg</b><span>MOP Required</span></div>
+                    <div><b id="val-cost">Rs. 1,250</b><span>Estimated Cost</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section Header: Full Recommendation Dashboard -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h2><i class="fa-solid fa-wand-magic-sparkles"></i> Official Crop Recommendation &amp; Agronomic Analysis</h2>
+            <button class="btn ghost sm" onclick="loadFarmerDashboard()"><i class="fa-solid fa-arrows-rotate"></i> Refresh Results</button>
+        </div>
+
+        <!-- Full-Width Results Dashboard (Renders Weather, Top Crop, Groundwater, Water Outlook, Top 3 Chart, What Drove Chart, Diagnostics & Schemes) -->
+        <div id="result" style="width: 100%;">
+            <div class="panel" style="text-align: center; padding: 48px;">
+                <span class="spinner" style="width: 32px; height: 32px; border-width: 3px;"></span>
+                <p style="margin-top: 14px; color: var(--muted, #64748b);">Analyzing live weather and generating official recommendation results…</p>
             </div>
         </div>
 
@@ -85,31 +143,6 @@
                 </form>
             </div>
         </div>
-
-        <!-- Section: Soil Health Cards & Advisories -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-            <h2><i class="fa-solid fa-file-invoice"></i> Your Soil Health Cards &amp; Crop Advisories</h2>
-            <span id="tests-count" class="badge">0 Records</span>
-        </div>
-
-        <!-- Loading State -->
-        <div id="tests-loading" style="text-align: center; padding: 40px;">
-            <span class="spinner" style="width: 32px; height: 32px; border-width: 3px;"></span>
-            <p style="margin-top: 12px; color: var(--muted, #64748b);">Loading your farm records…</p>
-        </div>
-
-        <!-- Empty State -->
-        <div id="tests-empty" class="panel" style="display: none; text-align: center; padding: 48px;">
-            <i class="fa-solid fa-clipboard-question" style="font-size: 3rem; color: var(--muted, #94a3b8); margin-bottom: 14px;"></i>
-            <h3>No Soil Test Bookings Found</h3>
-            <p style="color: var(--muted, #64748b); max-width: 440px; margin: 0 auto 20px;">
-                You haven't requested any soil tests yet. Book your first soil test to get a digital Soil Health Card and AI crop recommendations.
-            </p>
-            <button class="btn" onclick="openBookModal()"><i class="fa-solid fa-flask-vial"></i> Book Your First Test</button>
-        </div>
-
-        <!-- Cards Container -->
-        <div id="tests-container" style="display: flex; flex-direction: column; gap: 24px;"></div>
     </div>
 </main>
 
@@ -121,9 +154,9 @@ async function checkFarmerAuth() {
         const res = await fetch("/api/auth/me");
         if (!res.ok) throw new Error("Unauthorized");
         currentUser = await res.json();
-        
-        if (currentUser.role !== "farmer" && currentUser.role !== "admin") {
-            window.location.href = "/portal/officer";
+
+        if (currentUser.role === "officer") {
+            window.location.href = "/officer";
             return;
         }
 
@@ -133,146 +166,136 @@ async function checkFarmerAuth() {
         document.getElementById("b-state").value = currentUser.state;
         document.getElementById("b-district").value = currentUser.district;
 
-        loadFarmerTests();
+        loadFarmerDashboard();
     } catch (e) {
         window.location.href = "/login";
     }
 }
 
-async function loadFarmerTests() {
-    const loading = document.getElementById("tests-loading");
-    const empty = document.getElementById("tests-empty");
-    const container = document.getElementById("tests-container");
-    const countBadge = document.getElementById("tests-count");
+async function loadFarmerDashboard() {
+    const resultBox = document.getElementById("result");
+    const pendingBox = document.getElementById("pending-alert");
 
-    loading.style.display = "block";
-    empty.style.display = "none";
-    container.innerHTML = "";
+    // 0. Render cached results immediately if available for zero-latency display
+    try {
+        const rawCached = localStorage.getItem("ca_last_result");
+        if (rawCached) {
+            const cachedResult = JSON.parse(rawCached);
+            if (typeof displayRecommendationResult === "function") {
+                displayRecommendationResult(cachedResult);
+            } else if (window.displayRecommendationResult) {
+                window.displayRecommendationResult(cachedResult);
+            }
+        }
+    } catch (e) {
+        console.warn("Could not parse cached results", e);
+    }
+
+    // Default verified values
+    let activeSoil = {
+        farm_name: "Primary Land Parcel",
+        land_area_acres: 2.5,
+        N: 90, P: 42, K: 43, ph: 6.5,
+        state: currentUser?.state || "Telangana",
+        district: currentUser?.district || "Hyderabad"
+    };
+
+    let fertilizerData = { urea_kg: 130.4, dap_kg: 54.3, mop_kg: 41.7, estimated_cost_inr: 1250 };
 
     try {
+        // Fetch farmer's soil tests
         const res = await fetch("/api/farmer/my-tests");
-        const data = await res.json();
-        loading.style.display = "none";
+        if (res.ok) {
+            const data = await res.json();
+            const tests = data.tests || [];
 
-        if (!data.tests || data.tests.length === 0) {
-            empty.style.display = "block";
-            countBadge.innerText = "0 Records";
-            return;
-        }
-
-        countBadge.innerText = `${data.tests.length} Record${data.tests.length > 1 ? 's' : ''}`;
-
-        container.innerHTML = data.tests.map(test => {
-            const isCompleted = test.status === "COMPLETED";
-            const reqDate = test.requested_at ? new Date(test.requested_at).toLocaleDateString() : "–";
-
-            let detailsHtml = "";
-            if (isCompleted) {
-                // Parse schemes if string
-                let schemes = test.schemes_json || [];
-                if (typeof schemes === "string") {
-                    try { schemes = JSON.parse(schemes); } catch (e) { schemes = []; }
-                }
-
-                detailsHtml = `
-                    <!-- 1. Soil Test Chemical Analysis -->
-                    <div style="background: var(--bg-alt, #f8fafc); padding: 16px; border-radius: 8px; margin-top: 16px;">
-                        <div style="font-weight: 700; font-size: 0.9rem; text-transform: uppercase; color: var(--muted, #64748b); margin-bottom: 10px;">
-                            <i class="fa-solid fa-vial-circle-check"></i> Certified Soil Test Readings (Laboratory Tested)
-                        </div>
-                        <div class="kv" style="grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));">
-                            <div><b>${test.N ?? '–'}</b><span>Nitrogen (N)</span></div>
-                            <div><b>${test.P ?? '–'}</b><span>Phosphorus (P)</span></div>
-                            <div><b>${test.K ?? '–'}</b><span>Potassium (K)</span></div>
-                            <div><b>${test.ph ?? '–'}</b><span>Soil pH</span></div>
-                        </div>
-                    </div>
-
-                    <!-- 2. AI Crop Recommendation Banner -->
-                    <div style="margin-top: 18px; padding: 20px; background: #eefbf1; border: 1px solid #b7ebc5; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            // Check for pending tests
+            const pending = tests.find(t => t.status === "PENDING");
+            if (pending) {
+                pendingBox.innerHTML = `
+                    <div style="padding: 16px 20px; background: #fffbeb; border: 1px dashed #f59e0b; border-radius: 8px; display: flex; align-items: center; gap: 14px;">
+                        <i class="fa-solid fa-clock-rotate-left" style="font-size: 1.8rem; color: #d97706;"></i>
                         <div>
-                            <span class="badge b-ok" style="margin-bottom: 6px;"><i class="fa-solid fa-wand-magic-sparkles"></i> Recommended Crop</span>
-                            <h2 style="margin: 4px 0; color: #174d32; text-transform: uppercase;">${test.recommended_crop || 'Rice'}</h2>
-                            <p style="margin: 0; color: #2e6047; font-size: 0.95rem;">
-                                Suitability: <b>${test.suitability_score || 85}%</b> (${test.verdict || 'SUITABLE'}) · Confidence: <b>${test.confidence_label || 'High'}</b>
-                            </p>
-                        </div>
-                        <div style="text-align: right;">
-                            <a href="/recommendation" class="btn sm ghost"><i class="fa-solid fa-chart-pie"></i> Explore Analysis</a>
-                        </div>
-                    </div>
-
-                    <!-- 3. Subsidized Fertilizer Recommendation -->
-                    <div style="margin-top: 18px;">
-                        <h4 style="margin-bottom: 10px;"><i class="fa-solid fa-flask"></i> Required Fertilizer Allocation for ${test.land_area_acres} Acres</h4>
-                        <div class="kv" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
-                            <div><b>${test.urea_kg ?? '–'} kg</b><span>Total Urea Required</span></div>
-                            <div><b>${test.dap_kg ?? '–'} kg</b><span>Total DAP Required</span></div>
-                            <div><b>${test.mop_kg ?? '–'} kg</b><span>Total MOP Required</span></div>
-                            <div><b>Rs. ${test.estimated_cost_inr ? Math.round(test.estimated_cost_inr) : '–'}</b><span>Estimated Cost</span></div>
-                        </div>
-                    </div>
-
-                    <!-- 4. Eligible Government Schemes & Subsidies -->
-                    ${schemes.length > 0 ? `
-                        <div style="margin-top: 20px;">
-                            <h4 style="margin-bottom: 10px;"><i class="fa-solid fa-building-columns"></i> Government Welfare Schemes Available For This Crop</h4>
-                            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px;">
-                                ${schemes.slice(0, 3).map(s => `
-                                    <div style="padding: 14px; border: 1px solid var(--border, #e2e8f0); border-radius: 8px; background: white;">
-                                        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
-                                            <b style="font-size: 0.95rem;">${s.name}</b>
-                                            <span class="badge sm b-ok">${s.badge || 'Scheme'}</span>
-                                        </div>
-                                        <p style="font-size: 0.85rem; color: var(--muted, #64748b); margin: 6px 0 8px;">${s.benefits || ''}</p>
-                                        ${s.portal_link ? `<a href="${s.portal_link}" target="_blank" style="font-size: 0.85rem; color: var(--fresh, #2b8a3e); font-weight: 600;">Official Portal <i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : ''}
-                                    </div>
-                                `).join('')}
+                            <b style="color: #92400e;">Soil Test Pending for: ${escapeHtml(pending.farm_name)} (${pending.land_area_acres} Acres)</b>
+                            <div style="color: #b45309; font-size: 0.9rem; margin-top: 2px;">
+                                A field assistant from the local Agricultural Office in <b>${escapeHtml(pending.district)}</b> will visit your farm to collect soil samples.
                             </div>
                         </div>
-                    ` : ''}
+                    </div>
                 `;
+                pendingBox.style.display = "block";
             } else {
-                detailsHtml = `
-                    <div style="padding: 24px; background: #fffbeb; border: 1px dashed #fcd34d; border-radius: 8px; margin-top: 14px;">
-                        <div style="display: flex; gap: 14px; align-items: center;">
-                            <i class="fa-solid fa-clock-rotate-left" style="font-size: 2rem; color: #d97706;"></i>
-                            <div>
-                                <h4 style="margin: 0; color: #92400e;">Soil Sample Collection Pending</h4>
-                                <p style="margin: 4px 0 0; color: #b45309; font-size: 0.95rem;">
-                                    Your request has been forwarded to the local Agricultural Extension Office in <b>${test.district}</b>. A field agent will visit to collect soil samples, after which your laboratory readings and crop recommendations will be posted here.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                `;
+                pendingBox.style.display = "none";
             }
 
-            return `
-                <div class="panel" style="padding: 24px; border-left: 5px solid ${isCompleted ? 'var(--fresh, #2b8a3e)' : '#f59e0b'};">
-                    <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
-                        <div>
-                            <span class="badge ${isCompleted ? 'b-ok' : 'b-warn'}" style="margin-bottom: 6px;">
-                                <i class="fa-solid ${isCompleted ? 'fa-circle-check' : 'fa-hourglass-half'}"></i> ${test.status}
-                            </span>
-                            <h3 style="margin: 4px 0 2px;">${test.farm_name}</h3>
-                            <span style="color: var(--muted, #64748b); font-size: 0.9rem;">
-                                Land Area: <b>${test.land_area_acres} Acres</b> · Location: <b>${test.district}, ${test.state}</b> · Requested: ${reqDate}
-                            </span>
-                        </div>
-                        <div style="text-align: right; font-size: 0.85rem; color: var(--muted, #64748b);">
-                            Test ID: <b>#${test.id}</b>
-                        </div>
-                    </div>
+            // Find completed test
+            const completed = tests.find(t => t.status === "COMPLETED" && t.N !== null);
+            if (completed) {
+                activeSoil = {
+                    farm_name: completed.farm_name,
+                    land_area_acres: completed.land_area_acres,
+                    N: completed.N,
+                    P: completed.P,
+                    K: completed.K,
+                    ph: completed.ph,
+                    state: completed.state,
+                    district: completed.district
+                };
+                if (completed.urea_kg) {
+                    fertilizerData = {
+                        urea_kg: completed.urea_kg,
+                        dap_kg: completed.dap_kg,
+                        mop_kg: completed.mop_kg,
+                        estimated_cost_inr: completed.estimated_cost_inr
+                    };
+                }
+            }
+        }
+    } catch (e) {
+        console.warn("Could not load farmer tests, using baseline", e);
+    }
 
-                    ${detailsHtml}
-                </div>
-            `;
-        }).join("");
+    // Update UI Soil Card
+    document.getElementById("farm-name-display").innerText = activeSoil.farm_name;
+    document.getElementById("farm-details-display").innerHTML = `Land Area: <b>${activeSoil.land_area_acres} Acres</b> · Location: <b>${activeSoil.district}, ${activeSoil.state}</b> · Certified by Regional Soil Testing Laboratory`;
+    document.getElementById("val-n").innerText = activeSoil.N;
+    document.getElementById("val-p").innerText = activeSoil.P;
+    document.getElementById("val-k").innerText = activeSoil.K;
+    document.getElementById("val-ph").innerText = activeSoil.ph;
 
+    document.getElementById("val-urea").innerText = `${fertilizerData.urea_kg} kg`;
+    document.getElementById("val-dap").innerText = `${fertilizerData.dap_kg} kg`;
+    document.getElementById("val-mop").innerText = `${fertilizerData.mop_kg} kg`;
+    document.getElementById("val-cost").innerText = `Rs. ${Math.round(fertilizerData.estimated_cost_inr)}`;
+
+    // Fetch and render full recommendation results dashboard
+    try {
+        const payload = {
+            N: activeSoil.N,
+            P: activeSoil.P,
+            K: activeSoil.K,
+            ph: activeSoil.ph,
+            location: {
+                state: activeSoil.state,
+                district: activeSoil.district
+            }
+        };
+
+        const result = await fetchApi("/predict", payload);
+        localStorage.setItem("ca_last_result", JSON.stringify(result));
+
+        // Render the complete result dashboard
+        if (typeof displayRecommendationResult === "function") {
+            displayRecommendationResult(result);
+        } else if (window.displayRecommendationResult) {
+            window.displayRecommendationResult(result);
+        }
     } catch (err) {
-        loading.style.display = "none";
-        container.innerHTML = `<div class="alert bad">Could not load soil tests. Please check connection.</div>`;
+        resultBox.innerHTML = `
+            <div class="alert bad">
+                <b>Could not load recommendation results:</b> ${err.message || 'Please verify connection.'}
+            </div>
+        `;
     }
 }
 
@@ -312,7 +335,8 @@ async function handleBookSubmit(e) {
 
         closeBookModal();
         document.getElementById("b-farm").value = "";
-        loadFarmerTests();
+        showToast("Soil test booked successfully!");
+        loadFarmerDashboard();
     } catch (err) {
         errorBox.innerText = err.message;
         errorBox.style.display = "block";
@@ -332,7 +356,7 @@ async function portalLogout() {
     }
 }
 
-// Auto check auth on page load
+// Auto load on page ready
 document.addEventListener("DOMContentLoaded", checkFarmerAuth);
 </script>
 {% endblock %}

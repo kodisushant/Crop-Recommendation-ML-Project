@@ -265,7 +265,9 @@ def list_soil_test_requests(farmer_id: Optional[int] = None, district: Optional[
     query = """
         SELECT r.*, u.name as farmer_name, u.phone as farmer_phone,
                o.name as officer_name,
-               rec.recommended_crop, rec.suitability_score, rec.verdict
+               rec.id as rec_id, rec.recommended_crop, rec.suitability_score, rec.verdict,
+               rec.confidence_label, rec.urea_kg, rec.dap_kg, rec.mop_kg, rec.estimated_cost_inr,
+               rec.weather_summary, rec.schemes_json
         FROM soil_test_requests r
         JOIN users u ON r.farmer_id = u.id
         LEFT JOIN users o ON r.officer_id = o.id
@@ -287,7 +289,17 @@ def list_soil_test_requests(farmer_id: Optional[int] = None, district: Optional[
     cursor.execute(query, params)
     rows = cursor.fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        if d.get("weather_summary") and isinstance(d["weather_summary"], str):
+            try: d["weather_summary"] = json.loads(d["weather_summary"])
+            except: pass
+        if d.get("schemes_json") and isinstance(d["schemes_json"], str):
+            try: d["schemes_json"] = json.loads(d["schemes_json"])
+            except: pass
+        out.append(d)
+    return out
 
 
 def update_soil_test_lab_values(test_id: int, officer_id: int, N: float, P: float, K: float, ph: float, notes: Optional[str] = None) -> Dict[str, Any]:

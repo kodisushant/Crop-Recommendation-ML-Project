@@ -962,6 +962,7 @@ function displayRecommendationResult(result) {
         }
     }
 }
+window.displayRecommendationResult = displayRecommendationResult;
 
 // ----------------------------------------------------------------------------
 // 4.4 Ideal Conditions Explorer

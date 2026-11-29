@@ -216,9 +216,9 @@ async function handleAuthSubmit(e) {
 
         // Redirect based on role
         if (data.user.role === "officer" || data.user.role === "admin") {
-            window.location.href = "/portal/officer";
+            window.location.href = "/officer";
         } else {
-            window.location.href = "/portal/farmer";
+            window.location.href = "/farmer";
         }
     } catch (err) {
         errorBox.innerText = err.message;
