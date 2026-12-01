@@ -20,7 +20,7 @@ netstat -ano | findstr ":8000 " | findstr "LISTENING" >nul
 if errorlevel 1 (
     if exist ".venv\Scripts\python.exe" (
         echo Backend not running yet. Starting Crop Advisor server + SQLite DB...
-        start "Crop Advisor Backend" cmd /k ".venv\Scripts\python.exe -m uvicorn src.crop_advisor.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips *"
+        start "Crop Advisor Backend" cmd /k ".venv\Scripts\python.exe run.py"
         timeout /t 4 /nobreak >nul
     )
 )
