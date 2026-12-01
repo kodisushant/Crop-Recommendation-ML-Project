@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Optional, Dict, Literal
 import re
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -23,6 +24,12 @@ BASE = Path(__file__).resolve().parents[2]
 log = logging.getLogger("crop-advisor")
 app = FastAPI(title="Crop Advisor API", version="1.0",
               description="AI crop recommendation with confidence, out-of-range detection and planning tools.")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
 FEATURES = P.FEATURES
@@ -124,6 +131,7 @@ def run_predict(v):
 
 # ---------- pages ----------
 PAGES = {
+    "": "index",
     "home": "index",
     "dashboard": "dashboard",
     "ideal-conditions": "ideal_conditions",
@@ -162,10 +170,6 @@ def redirect_recommendation():
 @app.get("/portal/officer", include_in_schema=False)
 def officer_portal_page(request: Request):
     return templates.TemplateResponse(request, "officer_portal.html", {"page": "officer_portal"})
-
-@app.get("/", include_in_schema=False)
-def root():
-    return RedirectResponse(url="/docs")
 
 # Mount Portal API Routes (Authentication, Farmer Bookings, Officer Lab Advisory CRUD)
 from .portal_routes import router as portal_router
@@ -1348,4 +1352,10 @@ def plot(name: str):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("src.crop_advisor.main:app", host="127.0.0.1", port=int(os.getenv("PORT", 8000)))
+    uvicorn.run(
+        "src.crop_advisor.main:app",
+        host="127.0.0.1",
+        port=int(os.getenv("PORT", 8000)),
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+    )

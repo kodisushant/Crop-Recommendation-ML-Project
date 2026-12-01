@@ -19,7 +19,7 @@ DB_PATH = DATA_DIR / "portal.db"
 
 def get_connection() -> sqlite3.Connection:
     """Returns an SQLite connection with WAL mode and foreign keys enabled."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.execute("PRAGMA journal_mode = WAL;")
     conn.row_factory = sqlite3.Row

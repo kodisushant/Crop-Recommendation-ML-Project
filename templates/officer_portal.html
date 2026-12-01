@@ -26,7 +26,7 @@
     <div class="wrap" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
         <div>
             <h1><i class="fa-solid fa-building-columns"></i> Soil Testing &amp; Advisory Queue</h1>
-            <p>Review farmer soil testing requests, enter laboratory values ($N, P, K, \text{pH}$), and submit automated advisory reports.</p>
+            <p>Review farmer soil testing requests, enter laboratory values (N, P, K, pH), and submit automated advisory reports.</p>
         </div>
         <div style="display: flex; gap: 10px; align-items: center;">
             <button class="btn ghost sm" onclick="portalLogout()"><i class="fa-solid fa-right-from-bracket"></i> Logout</button>
@@ -181,7 +181,7 @@ async function checkOfficerAuth() {
         currentOfficer = await res.json();
 
         if (currentOfficer.role !== "officer" && currentOfficer.role !== "admin") {
-            window.location.href = "/portal/farmer";
+            window.location.href = "/farmer";
             return;
         }
 
