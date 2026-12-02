@@ -556,10 +556,15 @@ def init_db() -> bool:
 
 
 def get_schemes_for_crop_and_state(crop: str, state: str) -> List[Dict[str, Any]]:
-    """Query government schemes from MySQL applicable to the given crop and state."""
-    if not _mysql_initialized:
-        init_db()
-    return MDB.fetch_schemes_from_mysql(crop=crop, state=state, categories_dict=CROP_CATEGORIES)
+    """Query government schemes from MySQL, falling back to in-memory seed schemes if MySQL is unavailable."""
+    try:
+        if _mysql_initialized or init_db():
+            return MDB.fetch_schemes_from_mysql(crop=crop, state=state, categories_dict=CROP_CATEGORIES)
+    except MDB.DatabaseUnavailableError as exc:
+        MDB.log.warning("MySQL schemes query unavailable, using in-memory seed schemes: %s", exc)
+
+    ordered_seed = sorted(SEED_SCHEMES, key=lambda s: 0 if s["level"] == "State" else 1)
+    return MDB.filter_scheme_rows(ordered_seed, crop=crop, state=state, categories_dict=CROP_CATEGORIES)
 
 
 # Automatically ensure MySQL schema & seed data are created upon import when configured

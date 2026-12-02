@@ -816,6 +816,9 @@ pageControllers.ideal_conditions = async function () {
 
         cardsContainer.innerHTML = filtered.map(c => `
             <div class="card crop-card">
+                <div class="crop-avatar">
+                    <img src="/static/images/crops/${encodeURIComponent(c.crop)}.jpg" alt="${escapeHtml(capitalizeFirstLetter(c.crop))}" loading="lazy">
+                </div>
                 <h3>${capitalizeFirstLetter(c.crop)} <span class="badge b-ideal">${c.duration_days} days</span></h3>
                 ${renderIdealConditionsDetailsHtml(c)}
             </div>
@@ -1964,7 +1967,7 @@ function setupSaveAdvisory(conditionsPayload, predictionResult) {
                     </div>
                 `;
             }
-        });
+        }, "#save-advisory-feedback");
     };
 }
 
@@ -2272,6 +2275,14 @@ document.addEventListener("DOMContentLoaded", () => {
             event.currentTarget.parentElement.classList.toggle("open");
         });
     });
+
+    // Prevent mouse wheel scrolling from changing values in focused number inputs
+    document.addEventListener("wheel", event => {
+        const target = event.target;
+        if (target instanceof HTMLInputElement && target.type === "number" && document.activeElement === target) {
+            event.preventDefault();
+        }
+    }, { passive: false });
 
     const currentPageName = document.body.dataset.page;
     const controller = pageControllers[currentPageName];

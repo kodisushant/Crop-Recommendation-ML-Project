@@ -237,24 +237,14 @@ def seed_reference_data(crops_dict: Dict[str, Dict[str, Any]], categories_dict: 
 
 # ==================== SCHEMES QUERIES ====================
 
-def fetch_schemes_from_mysql(crop: str, state: str, categories_dict: Dict[str, str]) -> List[Dict[str, Any]]:
-    """Query `government_schemes` from MySQL filtered by crop and state."""
+def filter_scheme_rows(rows: List[Dict[str, Any]], crop: str, state: str, categories_dict: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Filter scheme rows by state and crop/category, returning formatted scheme dicts."""
     crop_clean = (crop or "").strip().lower()
     state_clean = (state or "").strip()
     category = categories_dict.get(crop_clean, "General")
 
-    with get_connection(use_database=True) as conn:
-        with conn.cursor() as cur:
-            cur.execute("""
-                SELECT id, name, level, state, crop_category, applicable_crops,
-                       benefits, eligibility, how_to_apply, portal_link
-                FROM government_schemes
-                ORDER BY CASE WHEN level = 'State' THEN 1 ELSE 2 END, id ASC
-            """)
-            rows = cur.fetchall()
-
     results = []
-    for row in rows:
+    for idx, row in enumerate(rows, start=1):
         s_state = row["state"]
         is_state_match = (
             s_state.upper() == "ALL"
@@ -278,7 +268,7 @@ def fetch_schemes_from_mysql(crop: str, state: str, categories_dict: Dict[str, s
 
         badge = f"{row['level']} Scheme" if s_state.upper() == "ALL" else f"{row['level']} Scheme ({state_clean})"
         results.append({
-            "id": row["id"],
+            "id": row.get("id", idx),
             "name": row["name"],
             "level": row["level"],
             "state": s_state,
@@ -290,6 +280,21 @@ def fetch_schemes_from_mysql(crop: str, state: str, categories_dict: Dict[str, s
             "portal_link": row["portal_link"],
         })
     return results
+
+
+def fetch_schemes_from_mysql(crop: str, state: str, categories_dict: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Query `government_schemes` from MySQL filtered by crop and state."""
+    with get_connection(use_database=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT id, name, level, state, crop_category, applicable_crops,
+                       benefits, eligibility, how_to_apply, portal_link
+                FROM government_schemes
+                ORDER BY CASE WHEN level = 'State' THEN 1 ELSE 2 END, id ASC
+            """)
+            rows = cur.fetchall()
+
+    return filter_scheme_rows(rows, crop=crop, state=state, categories_dict=categories_dict)
 
 
 # ==================== FARMERS CRUD ====================

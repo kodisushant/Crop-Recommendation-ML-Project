@@ -548,6 +548,18 @@ input.bad {
     border-color: var(--bad);
 }
 
+/* Remove up/down spinner arrows from all number input fields */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
 .hint {
     font-size: 0.78rem;
     color: var(--muted);
@@ -825,6 +837,22 @@ th {
     place-items: center;
     font: 600 1.7rem var(--fd);
     color: var(--forest);
+}
+
+.crop-avatar {
+    display: flex;
+    justify-content: center;
+    margin: 4px 0 16px;
+}
+
+.crop-avatar img {
+    width: 140px;
+    height: 140px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 3px solid #fff;
+    box-shadow: 0 8px 20px rgba(23, 77, 50, 0.16);
+    background: var(--lime);
 }
 
 .crop-card h3 {
