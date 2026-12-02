@@ -653,18 +653,13 @@ function displayRecommendationResult(result, baseConditions = null) {
             `;
         }
 
-        // Groundwater Monitoring panel including integrated water-risk badge & summary
+        // Groundwater Monitoring panel
         if (result.groundwater?.available) {
             const groundwater = result.groundwater;
-            const outlook = result.water_outlook;
-            const signalHtml = outlook?.available
-                ? `<p>${renderBadge(getStatusBadgeClass(outlook.signal), outlook.signal.replace(/_/g, " "))} ${escapeHtml(outlook.reason)}</p>`
-                : "";
 
             htmlContent += `
                 <div class="panel">
                     <h3><i class="fa-solid fa-water"></i> Groundwater Monitoring</h3>
-                    ${signalHtml}
                     <div class="kv">
                         <div><b>${groundwater.median_dtwl_mbgl.toFixed(2)} mbgl</b><span>Median depth to water level</span></div>
                         <div><b>${groundwater.monitoring_wells}</b><span>Monitored wells</span></div>

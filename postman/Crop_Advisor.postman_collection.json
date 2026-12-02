@@ -96,7 +96,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"N\": 90,\n  \"P\": 42,\n  \"K\": 43,\n  \"temperature\": 20.9,\n  \"humidity\": 82,\n  \"ph\": 6.5,\n  \"rainfall\": 203\n}"
+          "raw": "{\n  \"N\": 90,\n  \"P\": 42,\n  \"K\": 43,\n  \"ph\": 6.5,\n  \"location\": {\n    \"state\": \"Telangana\",\n    \"district\": \"Hyderabad\"\n  }\n}"
         }
       }
     },
@@ -121,7 +121,7 @@
         },
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"N\": 90,\n  \"P\": 42,\n  \"K\": 43,\n  \"temperature\": 50,\n  \"humidity\": 82,\n  \"ph\": 6.5,\n  \"rainfall\": 203\n}"
+          "raw": "{\n  \"N\": 300,\n  \"P\": 300,\n  \"K\": 400,\n  \"ph\": 14,\n  \"location\": {\n    \"state\": \"Telangana\",\n    \"district\": \"Hyderabad\"\n  }\n}"
         }
       }
     },

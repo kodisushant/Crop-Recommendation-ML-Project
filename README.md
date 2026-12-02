@@ -1,6 +1,6 @@
 # Crop Advisor
 
-Crop Advisor is a web-based decision-support tool for farmers, agricultural officers, and researchers. It combines soil-test values, district weather, rainfall outlooks, and groundwater-monitoring data to help users compare crop options and plan the next steps before sowing.
+Crop Advisor is a web-based decision-support tool for farmers. It combines soil-test values, district weather, and groundwater-monitoring data to help them compare crop options and plan the next steps before sowing.
 
 It is built with FastAPI and serves both the website and the API from one application.
 
@@ -8,9 +8,9 @@ It is built with FastAPI and serves both the website and the API from one applic
 
 - Crop recommendations based on soil nutrients, soil pH, temperature, humidity, and rainfall.
 - A clear shortlist of crop options, suitability signals, and warnings when confidence is low.
-- District weather, a seven-day rainfall outlook, and a crop-aware irrigation planning signal.
+- District weather and seasonal rainfall used automatically in the crop recommendation.
 - January 2026 groundwater-monitoring summaries, including the number of wells behind the district result.
-- Land suitability checks, fertilizer planning, profit estimates, crop rotation suggestions, and weather forecasts.
+- Land suitability checks, fertilizer planning, profit estimates, and crop rotation suggestions.
 - Central, State, and Union Territory agricultural-support programme information, with eligibility reminders.
 
 ## Quick start
@@ -29,7 +29,7 @@ Open the website at `http://127.0.0.1:8000`.
 
 Interactive API documentation is available at `http://127.0.0.1:8000/docs`.
 
-`DATA_GOV_API_KEY` in `.env` is optional. It enables live mandi-price requests through data.gov.in; without it, the app clearly labels stored reference prices.
+`DATA_GOV_API_KEY` in `.env` is optional. It enables live mandi-price requests through data.gov.in; without it, the app clearly labels stored reference prices. Use the project virtual environment or `scripts/run_crop_advisor.bat`; it installs the pinned dependencies required by the saved model.
 
 ## Data and decision scope
 
@@ -49,7 +49,7 @@ Crop Advisor is a planning aid, not a replacement for field inspection or profes
 
 - Recommendations can be marked low-confidence or unavailable when the input pattern is unlike the training data.
 - The model's approximately 99.5% test accuracy is specific to its clean, well-separated dataset. It does not guarantee field performance.
-- Rainfall forecasts and groundwater readings are time- and location-specific. Confirm irrigation access, soil moisture, and local weather alerts before farm operations.
+- Weather and groundwater readings are time- and location-specific. Confirm irrigation access, soil moisture, and local weather alerts before farm operations.
 - Fertilizer doses, yields, costs, prices, profit estimates, and scheme eligibility are indicative. Confirm them with a KVK, Agriculture Department, agricultural university, or the relevant official portal before spending money.
 
 ## Project layout
