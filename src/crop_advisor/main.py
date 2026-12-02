@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional, Dict, Literal
 import re
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -196,7 +196,6 @@ def meta():
 _states = {"t": 0, "data": None}
 _weather_cache = {}
 _coordinate_cache = {}
-_rainfall_forecast_cache = {}
 _groundwater_data = None
 RAINFALL_PERIOD_DAYS = 365
 MODEL_RAINFALL_MIN = float(P.ood["min"]["rainfall"])
@@ -239,7 +238,7 @@ def district_token_key(value: str):
     return "".join(sorted(re.findall(r"[a-z]+", value.lower())))
 
 def district_data():
-    """Load the complete India state/district catalog and cache it for one day."""
+    """Load the India state/district catalog, with local groundwater data as a fallback."""
     if _districts_cache["data"] and time.time() - _districts_cache["t"] < 86400:
         return _districts_cache["data"]
     try:
@@ -255,25 +254,21 @@ def district_data():
             )
             for row in catalog
         }
-        _districts_cache.update(t=time.time(), data=data)
-        return data
-    except (requests.RequestException, KeyError, TypeError, ValueError) as err:
-        log.warning("Remote district list fetch failed: %s. Using local groundwater snapshot.", err)
+    except (requests.RequestException, KeyError, TypeError, ValueError):
+        # Keep the farmer flow available if the remote catalog is temporarily down.
+        # The monitoring snapshot supplies local district names for supported areas.
         try:
-            path = BASE / "data" / "groundwater_january_2026.csv"
-            if path.exists():
-                df = pd.read_csv(path)
-                data = {}
-                for state, group in df.groupby("state"):
-                    s_key = normalized_place_name(str(state))
-                    dists = sorted({str(d).strip().title() for d in group["district"].dropna().unique() if str(d).strip()})
-                    data[s_key] = dists
-                if data:
-                    _districts_cache.update(t=time.time(), data=data)
-                    return data
-        except Exception as e:
-            log.error("Failed to parse local district fallback: %s", e)
-        raise HTTPException(503, "District list is temporarily unavailable. Please try again.")
+            local = pd.read_csv(BASE / "data" / "groundwater_january_2026.csv")
+            data = {
+                state_key: sorted(group["district"].dropna().astype(str).unique().tolist())
+                for state_key, group in local.assign(
+                    state_key=local["state"].map(normalized_place_name)
+                ).groupby("state_key")
+            }
+        except (OSError, ValueError, KeyError):
+            raise HTTPException(503, "District list is temporarily unavailable. Please try again.")
+    _districts_cache.update(t=time.time(), data=data)
+    return data
 
 @app.get("/districts", tags=["General"])
 def districts(state: str):
@@ -333,6 +328,20 @@ STATE_CENTERS = {
     "puducherry": (11.9416, 79.8083),
 }
 
+def local_district_coordinates(state_key: str, district_key: str):
+    """Use monitored-well coordinates when online geocoding is unavailable."""
+    try:
+        local = pd.read_csv(BASE / "data" / "groundwater_january_2026.csv")
+        matches = local[
+            (local["state"].map(normalized_place_name) == state_key)
+            & (local["district"].map(normalized_place_name) == district_key)
+        ]
+        if not matches.empty:
+            return float(matches["latitude"].median()), float(matches["longitude"].median())
+    except (OSError, ValueError, KeyError):
+        pass
+    return None
+
 def district_coordinates(location: DistrictLocation):
     """Resolve a selected Indian district to coordinates for the weather API."""
     state_key = normalized_place_name(location.state)
@@ -373,18 +382,10 @@ def district_coordinates(location: DistrictLocation):
     except requests.RequestException:
         pass
 
-    # 3. Lookup in local groundwater CSV dataset
-    try:
-        path = BASE / "data" / "groundwater_january_2026.csv"
-        if path.exists():
-            df = pd.read_csv(path)
-            s_match = df["state"].map(normalized_place_name) == state_key
-            d_match = df["district"].map(normalized_place_name) == dist_key
-            matched = df[s_match & d_match]
-            if not matched.empty:
-                return remember((round(float(matched["latitude"].mean()), 4), round(float(matched["longitude"].mean()), 4)))
-    except Exception as e:
-        log.warning("CSV coordinate lookup failed: %s", e)
+    # 3. Use local monitored-well coordinates if this district is in the snapshot.
+    local_coords = local_district_coordinates(state_key, dist_key)
+    if local_coords:
+        return remember(local_coords)
 
     # 4. Fuzzy match in known district fallbacks
     for (s_k, d_k), coords in DISTRICT_COORDINATE_FALLBACKS.items():
@@ -397,6 +398,20 @@ def district_coordinates(location: DistrictLocation):
 
     return remember((20.5937, 78.9629))
 
+def _get_json_with_retry(url: str, params: dict, timeout: int, raise_on_error: bool = True):
+    """Fetch JSON from an HTTP GET endpoint with one retry on transient request errors."""
+    for attempt in range(2):
+        try:
+            resp = requests.get(url, params=params, timeout=timeout)
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException:
+            if attempt == 0:
+                time.sleep(0.5)
+            elif raise_on_error:
+                raise
+    return None
+
 def current_weather(latitude: float, longitude: float):
     """Fetch current weather and a 365-day precipitation total for a district."""
     key = (round(latitude, 3), round(longitude, 3))
@@ -404,45 +419,27 @@ def current_weather(latitude: float, longitude: float):
     if hit and time.time() - hit["t"] < 15 * 60:
         return hit["data"]
     try:
-        # Retry up to 2 times for transient network resets
-        current = None
-        for attempt in range(2):
-            try:
-                response = requests.get(
-                    "https://api.open-meteo.com/v1/forecast",
-                    params={"latitude": latitude, "longitude": longitude,
-                            "current": "temperature_2m,relative_humidity_2m,precipitation", "timezone": "auto"},
-                    timeout=10,
-                )
-                response.raise_for_status()
-                current = response.json()["current"]
-                break
-            except requests.RequestException:
-                if attempt == 0:
-                    time.sleep(0.5)
-                else:
-                    raise
+        current = _get_json_with_retry(
+            "https://api.open-meteo.com/v1/forecast",
+            {"latitude": latitude, "longitude": longitude,
+             "current": "temperature_2m,relative_humidity_2m,precipitation", "timezone": "auto"},
+            timeout=10,
+            raise_on_error=True,
+        )["current"]
 
         end_date = date.today() - timedelta(days=1)
         start_date = end_date - timedelta(days=RAINFALL_PERIOD_DAYS - 1)
-        annual_rainfall = 1200.0
-        for attempt in range(2):
-            try:
-                rainfall_response = requests.get(
-                    "https://archive-api.open-meteo.com/v1/archive",
-                    params={"latitude": latitude, "longitude": longitude, "daily": "precipitation_sum",
-                            "start_date": start_date.isoformat(), "end_date": end_date.isoformat(), "timezone": "auto"},
-                    timeout=20,
-                )
-                rainfall_response.raise_for_status()
-                daily_rainfall = rainfall_response.json()["daily"]["precipitation_sum"]
-                annual_rainfall = round(sum(float(value or 0) for value in daily_rainfall), 1)
-                break
-            except requests.RequestException:
-                if attempt == 0:
-                    time.sleep(0.5)
-                else:
-                    break
+        archive = _get_json_with_retry(
+            "https://archive-api.open-meteo.com/v1/archive",
+            {"latitude": latitude, "longitude": longitude, "daily": "precipitation_sum",
+             "start_date": start_date.isoformat(), "end_date": end_date.isoformat(), "timezone": "auto"},
+            timeout=20,
+            raise_on_error=False,
+        )
+        annual_rainfall = (
+            round(sum(float(value or 0) for value in archive["daily"]["precipitation_sum"]), 1)
+            if archive else 1200.0
+        )
 
         # Agricultural seasons in India (Kharif, Rabi, Zaid) span 4 months (~120 days).
         # Seasonal rainfall is 1/3 of annual rainfall.
@@ -541,68 +538,6 @@ def groundwater_observation(state: str, district: str):
         "note": "Depth to water level is measured below ground level (mbgl). A deeper level does not by itself measure groundwater quantity or irrigation supply.",
     }
 
-
-def rainfall_forecast(latitude: float, longitude: float):
-    """Return the next seven days' rainfall for the selected district."""
-    key = (round(latitude, 3), round(longitude, 3))
-    hit = _rainfall_forecast_cache.get(key)
-    if hit and time.time() - hit["t"] < 15 * 60:
-        return hit["data"]
-    try:
-        response = requests.get(
-            "https://api.open-meteo.com/v1/forecast",
-            params={"latitude": latitude, "longitude": longitude,
-                    "daily": "precipitation_sum,precipitation_probability_max",
-                    "timezone": "auto", "forecast_days": 7},
-            timeout=10,
-        )
-        response.raise_for_status()
-        daily = response.json().get("daily") or {}
-        rainfall = [float(value or 0) for value in daily.get("precipitation_sum") or []]
-        probabilities = [float(value or 0) for value in daily.get("precipitation_probability_max") or []]
-        if not rainfall:
-            raise ValueError("no rainfall forecast")
-        data = {"available": True, "days": len(rainfall), "rainfall_mm": round(sum(rainfall), 1),
-                "max_rain_probability": round(max(probabilities), 0) if probabilities else None,
-                "start_date": (daily.get("time") or [None])[0], "source": "Open-Meteo"}
-        _rainfall_forecast_cache[key] = {"t": time.time(), "data": data}
-        return data
-    except (ValueError, requests.RequestException) as e:
-        log.warning("Rainfall forecast unavailable: %s", e)
-        return {"available": False, "message": "Seven-day rainfall forecast is temporarily unavailable."}
-
-
-def water_availability_outlook(groundwater: dict, rainfall: dict, crop: str):
-    """Combine the local monitoring signal with near-term forecast rainfall."""
-    if not groundwater.get("available"):
-        return {"available": False, "message": groundwater.get("message", "Groundwater monitoring is unavailable.")}
-    if not rainfall.get("available"):
-        return {"available": False, "message": rainfall.get("message", "Rainfall forecast is unavailable.")}
-    if crop not in RANGES:
-        return {"available": False, "message": "A crop-specific water outlook needs a recommended crop."}
-
-    depth, rain = groundwater["median_dtwl_mbgl"], rainfall["rainfall_mm"]
-    ideal_low, ideal_high = RANGES[crop]["rainfall"]["ideal"]
-    target = round(((ideal_low + ideal_high) / 2) * rainfall["days"] / 120, 1)
-    coverage = round(rain / target * 100) if target else 0
-    irrigation_gap = round(max(target - rain, 0), 1)
-    if coverage >= 100 and depth <= 10:
-        signal, reason = "FAVOURABLE", "Forecast rainfall meets this crop's short-term rainfall target."
-        irrigation_guidance = "Monitor soil moisture; routine irrigation may be reduced if rainfall arrives as forecast."
-    elif depth > 10 and coverage < 60:
-        signal, reason = "HIGH_WATER_RISK", "The water table is deep and forecast rainfall is below this crop's short-term target."
-        irrigation_guidance = f"Plan about {irrigation_gap} mm of supplemental water over the next {rainfall['days']} days, subject to field conditions."
-    else:
-        signal, reason = "CAUTION", "Rainfall and monitored groundwater conditions need active irrigation planning."
-        irrigation_guidance = (f"Forecast rainfall is about {irrigation_gap} mm below the crop target; "
-                               "inspect soil moisture and confirm irrigation access before applying water.")
-    return {"available": True, "signal": signal, "reason": reason, "crop": crop,
-            "crop_rainfall_target_mm": target, "rainfall_coverage_pct": coverage,
-            "irrigation_gap_mm": irrigation_gap, "irrigation_guidance": irrigation_guidance,
-            "data_confidence": groundwater["evidence"],
-            "confidence_note": f"{groundwater['evidence']} monitoring evidence from {groundwater['monitoring_wells']} distinct well locations in the January 2026 snapshot.",
-            "groundwater": groundwater, "rainfall": rainfall,
-            "note": "Planning signal only. Confirm farm-level well yield, irrigation access, and soil moisture before planting."}
 
 @app.get("/crops", tags=["General"])
 def crops():
@@ -703,9 +638,18 @@ def evaluate_crop_suitability(crop: str, v: dict, state: Optional[str] = None):
             direction = "below" if x < lo_i else "above"
             adv = (f"Seasonal rainfall is {direction} this crop's usual range ({lo_i} to {hi_i} mm). "
                    "Plan irrigation and drainage according to field conditions; do not assume rainfall can be changed.")
-        else:
-            dir_text = "Increase" if x < lo_i else "Reduce"
-            adv = f"{dir_text} {tips[f]} towards {lo_i}–{hi_i}"
+        elif f in {"N", "P", "K"}:
+            nutrient = tips[f]
+            if x < lo_i:
+                adv = (f"Your soil-test {nutrient} is below this crop's usual range ({lo_i} to {hi_i}). "
+                       f"Use the Fertilizer Plan as a starting point and confirm the fertiliser type and dose with a KVK or soil-test adviser.")
+            else:
+                adv = (f"Your soil-test {nutrient} is above this crop's usual range ({lo_i} to {hi_i}). "
+                       f"Avoid adding extra {nutrient} fertiliser until a KVK or soil-test adviser confirms what the crop needs.")
+        else:  # soil pH
+            direction = "more acidic" if x < lo_i else "more alkaline"
+            adv = (f"Your soil is {direction} than this crop usually prefers ({lo_i} to {hi_i} pH). "
+                   "Ask a KVK or soil-testing laboratory for the right soil amendment before sowing.")
         rows.append({"feature": f, "value": x, "status": st, "ideal": [lo_i, hi_i], "acceptable": [lo_a, hi_a], "advice": adv})
 
     score = round(pts / len(FEATURES) * 100)
@@ -825,7 +769,6 @@ def predict(r: RecommendationRequest):
     latitude, longitude = district_coordinates(r.location)
     weather = current_weather(latitude, longitude)
     groundwater = groundwater_observation(r.location.state, r.location.district)
-    rainfall = rainfall_forecast(latitude, longitude)
     conditions = Conditions(N=r.N, P=r.P, K=r.K, ph=r.ph, state=r.location.state,
                             temperature=weather["temperature"], humidity=weather["humidity"], rainfall=weather["rainfall"])
     prediction = recommend_with_agronomics(vals(conditions), state=r.location.state)
@@ -839,7 +782,6 @@ def predict(r: RecommendationRequest):
         "location": {"state": r.location.state, "district": r.location.district},
         "weather": weather,
         "groundwater": groundwater,
-        "water_outlook": water_availability_outlook(groundwater, rainfall, recommended_crop),
         "schemes": schemes_list,
     }
 
