@@ -91,7 +91,7 @@ def main():
     fig.savefig(BASE / "plots/classwise_metrics.png", dpi=130); plt.close(fig)
 
     # ---- out-of-range detector (Mahalanobis distance, 99th percentile on training rows) ----
-    Xall = pd.concat([Xtr, Xte]); Xtr_np = Xtr.values.astype(float)
+    Xtr_np = Xtr.values.astype(float)
     mu = Xtr_np.mean(0); cov = np.cov(Xtr_np, rowvar=False); icov = np.linalg.inv(cov)
     d = np.sqrt(np.einsum("ij,jk,ik->i", Xtr_np - mu, icov, Xtr_np - mu))
     ood = {"features": FEATURES, "mean": mu, "inv_cov": icov, "threshold_99": float(np.percentile(d, 99)),

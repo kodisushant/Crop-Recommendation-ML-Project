@@ -395,6 +395,11 @@ _SELECT_JOINED_ADVISORY = """
 """
 
 
+def _fetch_one_advisory(cur, rec_id: int) -> Optional[Dict[str, Any]]:
+    cur.execute(_SELECT_JOINED_ADVISORY + " WHERE sr.id = %s", (rec_id,))
+    return _serialize_row(cur.fetchone())
+
+
 def create_saved_recommendation(
     farmer_name: str,
     state: str,
@@ -435,8 +440,7 @@ def create_saved_recommendation(
                 suitability_score, verdict, urea_kg, dap_kg, mop_kg, estimated_cost_inr, notes.strip(),
             ))
             rec_id = cur.lastrowid
-            cur.execute(_SELECT_JOINED_ADVISORY + " WHERE sr.id = %s", (rec_id,))
-            return _serialize_row(cur.fetchone())
+            return _fetch_one_advisory(cur, rec_id)
 
 
 def list_saved_recommendations(
@@ -470,8 +474,7 @@ def get_saved_recommendation(rec_id: int) -> Optional[Dict[str, Any]]:
     """READ: Retrieve a single joined farm advisory by ID."""
     with get_connection(use_database=True) as conn:
         with conn.cursor() as cur:
-            cur.execute(_SELECT_JOINED_ADVISORY + " WHERE sr.id = %s", (rec_id,))
-            return _serialize_row(cur.fetchone())
+            return _fetch_one_advisory(cur, rec_id)
 
 
 def update_saved_recommendation(
@@ -494,49 +497,30 @@ def update_saved_recommendation(
     """UPDATE: Modify plot metadata, soil values, and recalculated advisory in MySQL."""
     with get_connection(use_database=True) as conn:
         with conn.cursor() as cur:
-            updates = []
-            params: List[Any] = []
-            if plot_name is not None:
-                updates.append("plot_name = %s"); params.append(plot_name.strip())
-            if acres is not None:
-                updates.append("acres = %s"); params.append(acres)
-            if N is not None:
-                updates.append("N = %s"); params.append(N)
-            if P is not None:
-                updates.append("P = %s"); params.append(P)
-            if K is not None:
-                updates.append("K = %s"); params.append(K)
-            if ph is not None:
-                updates.append("ph = %s"); params.append(ph)
-            if recommended_crop is not None:
-                crop_id = _resolve_crop_id(cur, recommended_crop)
-                updates.append("crop_id = %s"); params.append(crop_id)
-            if suitability_score is not None:
-                updates.append("suitability_score = %s"); params.append(suitability_score)
-            if verdict is not None:
-                updates.append("verdict = %s"); params.append(verdict)
-            if urea_kg is not None:
-                updates.append("urea_kg = %s"); params.append(urea_kg)
-            if dap_kg is not None:
-                updates.append("dap_kg = %s"); params.append(dap_kg)
-            if mop_kg is not None:
-                updates.append("mop_kg = %s"); params.append(mop_kg)
-            if estimated_cost_inr is not None:
-                updates.append("estimated_cost_inr = %s"); params.append(estimated_cost_inr)
-            if notes is not None:
-                updates.append("notes = %s"); params.append(notes.strip())
-
-            if not updates:
-                cur.execute(_SELECT_JOINED_ADVISORY + " WHERE sr.id = %s", (rec_id,))
-                return _serialize_row(cur.fetchone())
-
-            params.append(rec_id)
-            cur.execute(
-                f"UPDATE saved_recommendations SET {', '.join(updates)} WHERE id = %s",
-                tuple(params),
-            )
-            cur.execute(_SELECT_JOINED_ADVISORY + " WHERE sr.id = %s", (rec_id,))
-            return _serialize_row(cur.fetchone())
+            fields = {
+                "plot_name": plot_name.strip() if plot_name is not None else None,
+                "acres": acres,
+                "N": N,
+                "P": P,
+                "K": K,
+                "ph": ph,
+                "crop_id": _resolve_crop_id(cur, recommended_crop) if recommended_crop is not None else None,
+                "suitability_score": suitability_score,
+                "verdict": verdict,
+                "urea_kg": urea_kg,
+                "dap_kg": dap_kg,
+                "mop_kg": mop_kg,
+                "estimated_cost_inr": estimated_cost_inr,
+                "notes": notes.strip() if notes is not None else None,
+            }
+            updates = [f"{col} = %s" for col, val in fields.items() if val is not None]
+            params = [val for val in fields.values() if val is not None]
+            if updates:
+                cur.execute(
+                    f"UPDATE saved_recommendations SET {', '.join(updates)} WHERE id = %s",
+                    (*params, rec_id),
+                )
+            return _fetch_one_advisory(cur, rec_id)
 
 
 def delete_saved_recommendation(rec_id: int) -> bool:
@@ -563,16 +547,3 @@ def check_mysql_health() -> Dict[str, Any]:
         "database": cfg["database"],
         "tables": counts,
     }
-
-
-def ensure_mysql_ready() -> bool:
-    """Initialize schema and seed reference data; returns True if ready, False if unavailable."""
-    try:
-        from . import crop_data as C
-        from . import schemes_db as S
-        init_mysql_schema()
-        seed_reference_data(C.CROPS, S.CROP_CATEGORIES, S.SEED_SCHEMES)
-        return True
-    except DatabaseUnavailableError as exc:
-        log.warning("MySQL not initialized yet: %s", exc)
-        return False

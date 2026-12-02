@@ -795,28 +795,6 @@ th {
     overflow-x: auto;
 }
 
-.stat {
-    display: flex;
-    gap: 14px;
-    align-items: center;
-}
-
-.stat .ico {
-    margin: 0;
-}
-
-.stat b {
-    font: 600 1.6rem var(--fd);
-    color: var(--forest);
-    display: block;
-    line-height: 1.1;
-}
-
-.stat span {
-    font-size: 0.85rem;
-    color: var(--muted);
-}
-
 .gauge {
     --p: 0;
     width: 130px;
@@ -935,12 +913,6 @@ pre.rules {
     overflow: auto;
     font-size: 0.78rem;
     max-height: 380px;
-}
-
-.imgs img {
-    width: 100%;
-    border-radius: 12px;
-    border: 1px solid var(--line);
 }
 
 

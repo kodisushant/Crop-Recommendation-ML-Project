@@ -18,6 +18,7 @@ except ImportError:
 from . import predictor as P
 from . import crop_data as C
 from . import mysql_db as MDB
+from . import schemes_db as S
 from .schemes_db import get_schemes_for_crop_and_state
 
 BASE = Path(__file__).resolve().parents[2]
@@ -237,6 +238,24 @@ DISTRICT_ALIASES = {
 def district_token_key(value: str):
     return "".join(sorted(re.findall(r"[a-z]+", value.lower())))
 
+def _load_groundwater_df():
+    """Load and cache the January 2026 groundwater monitoring CSV with normalized keys."""
+    global _groundwater_data
+    if _groundwater_data is None:
+        try:
+            data = pd.read_csv(BASE / "data" / "groundwater_january_2026.csv")
+            data["state_key"] = data["state"].map(normalized_place_name)
+            data["district_key"] = data["district"].map(normalized_place_name)
+            data["district_token_key"] = data["district"].map(district_token_key)
+            _groundwater_data = data
+        except (OSError, ValueError, KeyError) as e:
+            log.warning("Groundwater dataset unavailable: %s", e)
+            return None
+    return _groundwater_data
+
+def _match_state_districts(catalog: dict, state_key: str):
+    return next((items for key, items in catalog.items() if key == state_key or state_key in key or key in state_key), None)
+
 def district_data():
     """Load the India state/district catalog, with local groundwater data as a fallback."""
     if _districts_cache["data"] and time.time() - _districts_cache["t"] < 86400:
@@ -256,17 +275,13 @@ def district_data():
         }
     except (requests.RequestException, KeyError, TypeError, ValueError):
         # Keep the farmer flow available if the remote catalog is temporarily down.
-        # The monitoring snapshot supplies local district names for supported areas.
-        try:
-            local = pd.read_csv(BASE / "data" / "groundwater_january_2026.csv")
-            data = {
-                state_key: sorted(group["district"].dropna().astype(str).unique().tolist())
-                for state_key, group in local.assign(
-                    state_key=local["state"].map(normalized_place_name)
-                ).groupby("state_key")
-            }
-        except (OSError, ValueError, KeyError):
+        local = _load_groundwater_df()
+        if local is None:
             raise HTTPException(503, "District list is temporarily unavailable. Please try again.")
+        data = {
+            state_key: sorted(group["district"].dropna().astype(str).unique().tolist())
+            for state_key, group in local.groupby("state_key")
+        }
     _districts_cache.update(t=time.time(), data=data)
     return data
 
@@ -276,9 +291,7 @@ def districts(state: str):
     state = state.strip()
     if state not in C.STATES:
         raise HTTPException(422, "Choose a valid State / UT")
-    requested = normalized_place_name(state)
-    catalog = district_data()
-    match = next((districts for name, districts in catalog.items() if name == requested or requested in name or name in requested), None)
+    match = _match_state_districts(district_data(), normalized_place_name(state))
     if match is None:
         raise HTTPException(404, "No district list is available for that State / UT")
     return match
@@ -330,16 +343,12 @@ STATE_CENTERS = {
 
 def local_district_coordinates(state_key: str, district_key: str):
     """Use monitored-well coordinates when online geocoding is unavailable."""
-    try:
-        local = pd.read_csv(BASE / "data" / "groundwater_january_2026.csv")
-        matches = local[
-            (local["state"].map(normalized_place_name) == state_key)
-            & (local["district"].map(normalized_place_name) == district_key)
-        ]
-        if not matches.empty:
-            return float(matches["latitude"].median()), float(matches["longitude"].median())
-    except (OSError, ValueError, KeyError):
-        pass
+    local = _load_groundwater_df()
+    if local is None:
+        return None
+    matches = local[(local["state_key"] == state_key) & (local["district_key"] == district_key)]
+    if not matches.empty:
+        return float(matches["latitude"].median()), float(matches["longitude"].median())
     return None
 
 def district_coordinates(location: DistrictLocation):
@@ -347,9 +356,7 @@ def district_coordinates(location: DistrictLocation):
     state_key = normalized_place_name(location.state)
     dist_key = normalized_place_name(location.district)
 
-    catalog = district_data()
-    districts_for_state = next((items for key, items in catalog.items()
-                                if key == state_key or state_key in key or key in state_key), None)
+    districts_for_state = _match_state_districts(district_data(), state_key)
     if not districts_for_state or not any(normalized_place_name(name) == dist_key for name in districts_for_state):
         raise HTTPException(422, "Choose a district from the suggestions for the selected State / UT.")
 
@@ -482,22 +489,13 @@ def current_weather(latitude: float, longitude: float):
 
 def groundwater_observation(state: str, district: str):
     """Summarize January 2026 monitoring wells for a selected district."""
-    global _groundwater_data
-    if _groundwater_data is None:
-        path = BASE / "data" / "groundwater_january_2026.csv"
-        try:
-            data = pd.read_csv(path)
-            data["state_key"] = data["state"].map(normalized_place_name)
-            data["district_key"] = data["district"].map(normalized_place_name)
-            data["district_token_key"] = data["district"].map(district_token_key)
-            _groundwater_data = data
-        except (OSError, ValueError, KeyError) as e:
-            log.warning("Groundwater dataset unavailable: %s", e)
-            return {"available": False, "message": "January 2026 groundwater data is unavailable."}
+    gw = _load_groundwater_df()
+    if gw is None:
+        return {"available": False, "message": "January 2026 groundwater data is unavailable."}
 
     state_key = normalized_place_name(state)
     district_key = normalized_place_name(district)
-    rows = _groundwater_data[_groundwater_data["state_key"] == state_key]
+    rows = gw[gw["state_key"] == state_key]
     exact = rows[rows["district_key"] == district_key]
     match_method = "Exact"
     if exact.empty:
@@ -816,23 +814,18 @@ def what_if(w: WhatIf):
             key=lambda r: -abs(r["change"])
         )[:8]
 
+    _summary = lambda inp, out: {
+        "input": inp,
+        "status": out["status"],
+        "crop": out.get("crop"),
+        "suitability_score": out.get("suitability_score"),
+        "verdict": out.get("verdict"),
+        "top_k": out.get("top_k", []),
+    }
+
     return {
-        "original": {
-            "input": b,
-            "status": ob["status"],
-            "crop": ob.get("crop"),
-            "suitability_score": ob.get("suitability_score"),
-            "verdict": ob.get("verdict"),
-            "top_k": ob.get("top_k", []),
-        },
-        "modified": {
-            "input": n,
-            "status": on["status"],
-            "crop": on.get("crop"),
-            "suitability_score": on.get("suitability_score"),
-            "verdict": on.get("verdict"),
-            "top_k": on.get("top_k", []),
-        },
+        "original": _summary(b, ob),
+        "modified": _summary(n, on),
         "top_crop_changed": ob.get("crop") != on.get("crop"),
         "probability_changes": delta,
         "uses_suitability_scale": bool(ob.get("all_suitabilities") and on.get("all_suitabilities")),
@@ -1149,7 +1142,6 @@ def _resolve_advisory_metrics(state: str, district: str, N: float, P: float, K: 
 @app.get("/db/health", tags=["Database CRUD"])
 def db_health():
     """Verify MySQL connectivity and report row counts across all 4 normalized tables."""
-    from . import schemes_db as S
     S.init_db()
     return MDB.check_mysql_health()
 
@@ -1172,7 +1164,6 @@ def remove_farmer(farmer_id: int):
 @app.post("/advisories", tags=["Database CRUD"], status_code=201)
 def create_advisory(r: SaveAdvisoryRequest):
     """CREATE: Save a farmer profile and crop advisory plan into MySQL."""
-    from . import schemes_db as S
     if not S._mysql_initialized:
         S.init_db()
 

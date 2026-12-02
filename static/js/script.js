@@ -152,6 +152,11 @@ function renderChart(canvasId, chartConfig) {
     activeChartInstances[canvasId] = new Chart(canvasElement, chartConfig);
 }
 
+/** Renders a styled error alert box HTML string. */
+function renderErrorAlert(message, title = "Something went wrong:") {
+    return `<div class="alert bad"><b>${escapeHtml(title)}</b> ${escapeHtml(message)}</div>`;
+}
+
 /**
  * Runs an async submit handler while managing button spinner/disabled state
  * and displaying any thrown error in toast + target container.
@@ -171,11 +176,7 @@ async function executeWithLoadingState(submitButton, asyncAction, errorContainer
         showToast(error.message, "error");
         const resultContainer = errorContainerSelector ? getElement(errorContainerSelector) : null;
         if (resultContainer) {
-            resultContainer.innerHTML = `
-                <div class="alert bad">
-                    <b>Something went wrong:</b> ${escapeHtml(error.message)}
-                </div>
-            `;
+            resultContainer.innerHTML = renderErrorAlert(error.message);
         }
     } finally {
         submitButton.classList.remove("loading");
@@ -380,6 +381,28 @@ function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--f
     return { hide, render, open: openList };
 }
 
+/** Fetches and caches the Indian States/UTs list from /states (returns [] on failure). */
+async function safeGetStates() {
+    try {
+        return await getStatesList();
+    } catch {
+        return [];
+    }
+}
+
+/** Shared State / UT autocomplete binder reused by Location and Schemes pickers. */
+function bindStateAutocomplete(inputEl, listEl, onSelect) {
+    return bindAutocompleteList({
+        inputEl,
+        listEl,
+        iconClass: "fa-location-dot",
+        iconColor: "var(--fresh)",
+        limit: 10,
+        getItems: safeGetStates,
+        onSelect
+    });
+}
+
 /**
  * Sets up paired State / UT and District autocomplete pickers for Recommendation and Land Suitability.
  * Returns helpers to hide suggestions, validate selection, and pre-fill values.
@@ -425,21 +448,7 @@ function setupLocationAutocomplete({
     }
 
     // Bind State autocomplete
-    const stateAc = bindAutocompleteList({
-        inputEl: stateInput,
-        listEl: stateSuggestions,
-        iconClass: "fa-location-dot",
-        iconColor: "var(--fresh)",
-        limit: 10,
-        getItems: async () => {
-            try {
-                return await getStatesList();
-            } catch {
-                return [];
-            }
-        },
-        onSelect: selectState
-    });
+    const stateAc = bindStateAutocomplete(stateInput, stateSuggestions, selectState);
 
     // Bind District autocomplete (depends on selected State)
     const districtAc = bindAutocompleteList({
@@ -517,11 +526,6 @@ pageControllers.index = async function () {
         console.warn("Could not load homepage metadata", e);
     }
 };
-
-// ----------------------------------------------------------------------------
-// 4.2 Dashboard Page: Static quick-tool links (no client hydration required)
-// ----------------------------------------------------------------------------
-pageControllers.dashboard = function () { };
 
 // ----------------------------------------------------------------------------
 // 4.3 Crop Recommendation Page: Soil + location submit, charts, and inline What-If
@@ -624,7 +628,7 @@ function displayRecommendationResult(result, baseConditions = null) {
 
         htmlContent += `
             <div class="result-top">
-                <span class="badge b-${statusBadgeClass}">${displayVerdict.replace("_", " ")}</span>
+                ${renderBadge(statusBadgeClass, displayVerdict.replace("_", " "))}
                 <div style="margin-top:8px;opacity:.85">Recommended crop</div>
                 <h2>${capitalizeFirstLetter(topCrop.crop)}</h2>
                 <div class="meter">
@@ -1092,7 +1096,7 @@ pageControllers.profit = async function () {
             }
             const [liveStates, allStates] = await Promise.all([
                 loadLiveStatesForCrop(crop),
-                getStatesList().catch(() => [])
+                safeGetStates()
             ]);
             const liveSet = new Set(liveStates.map(s => s.toLowerCase()));
             const query = (rawQuery || "").trim().toLowerCase();
@@ -1181,7 +1185,7 @@ pageControllers.profit = async function () {
             let selectedState = null;
             if (typedState) {
                 const [allStates, liveStates] = await Promise.all([
-                    getStatesList().catch(() => []),
+                    safeGetStates(),
                     loadLiveStatesForCrop(cropSelect.value)
                 ]);
                 const candidates = [...liveStates, ...allStates];
@@ -1577,7 +1581,7 @@ function setupInlineWhatIf(baseConditions, normalPrediction = null) {
     // Sets sensible From/To defaults whenever the swept feature changes
     function autoSetSweepBounds() {
         const featDef = FIELD_DEFINITIONS[featureSelect.value];
-        getElement("#sw-a").value = featDef.min === 0 ? 0 : featDef.min;
+        getElement("#sw-a").value = featDef.min;
         getElement("#sw-b").value = Math.min(featDef.max, featDef.defaultValue * 2 || featDef.max);
     }
 
@@ -1787,22 +1791,8 @@ pageControllers.schemes = async function () {
     if (stateInput) stateInput.value = initialState;
 
     // Bind State autocomplete using the shared autocomplete helper
-    const stateAutocomplete = bindAutocompleteList({
-        inputEl: stateInput,
-        listEl: stateSuggestions,
-        iconClass: "fa-location-dot",
-        iconColor: "var(--fresh)",
-        limit: 10,
-        getItems: async () => {
-            try {
-                return await getStatesList();
-            } catch {
-                return [];
-            }
-        },
-        onSelect: val => {
-            if (stateInput) stateInput.value = val;
-        }
+    const stateAutocomplete = bindStateAutocomplete(stateInput, stateSuggestions, val => {
+        if (stateInput) stateInput.value = val;
     });
 
     // Fetches and renders matching Central and State schemes for (cropName, stateName)
@@ -1873,13 +1863,7 @@ pageControllers.schemes = async function () {
                 </div>
             `;
         } catch (err) {
-            resultContainer.innerHTML = `
-                <div class="panel">
-                    <div class="alert bad">
-                        <b>Error loading schemes:</b> ${escapeHtml(err.message)}
-                    </div>
-                </div>
-            `;
+            resultContainer.innerHTML = `<div class="panel">${renderErrorAlert(err.message, "Error loading schemes:")}</div>`;
         }
     }
 
@@ -2000,16 +1984,22 @@ pageControllers.saved_advisories = async function () {
         createClose.onclick = () => { createPanel.hidden = true; };
     }
 
+    const readAdvisoryInputs = p => ({
+        plot_name: getElement(`#${p}-plot`).value.trim(),
+        acres: parseFloat(getElement(`#${p}-acres`).value),
+        N: parseFloat(getElement(`#${p}-N`).value),
+        P: parseFloat(getElement(`#${p}-P`).value),
+        K: parseFloat(getElement(`#${p}-K`).value),
+        ph: parseFloat(getElement(`#${p}-ph`).value),
+        notes: getElement(`#${p}-notes`).value.trim()
+    });
+
     function openEditModal(item) {
         if (!editModal) return;
         getElement("#edit-rec-id").value = item.id;
         getElement("#edit-rec-id-label").innerText = `#${item.id} (${item.farmer_name})`;
         getElement("#e-plot").value = item.plot_name;
-        getElement("#e-acres").value = item.acres;
-        getElement("#e-N").value = item.N;
-        getElement("#e-P").value = item.P;
-        getElement("#e-K").value = item.K;
-        getElement("#e-ph").value = item.ph;
+        ["acres", "N", "P", "K", "ph"].forEach(k => { getElement(`#e-${k}`).value = item[k]; });
         getElement("#e-notes").value = item.notes || "";
         editModal.style.display = "flex";
     }
@@ -2171,7 +2161,7 @@ pageControllers.saved_advisories = async function () {
                 };
             });
         } catch (err) {
-            listBox.innerHTML = `<div class="alert bad"><b>Error loading advisories:</b> ${escapeHtml(err.message)}</div>`;
+            listBox.innerHTML = renderErrorAlert(err.message, "Error loading advisories:");
         }
     }
 
@@ -2203,25 +2193,14 @@ pageControllers.saved_advisories = async function () {
                 const loc = await createLocationPicker.validateSelection();
                 const payload = {
                     farmer_name: getElement("#c-farmer").value.trim(),
-                    plot_name: getElement("#c-plot").value.trim(),
-                    acres: parseFloat(getElement("#c-acres").value),
                     state: loc.state,
                     district: loc.district,
-                    N: parseFloat(getElement("#c-N").value),
-                    P: parseFloat(getElement("#c-P").value),
-                    K: parseFloat(getElement("#c-K").value),
-                    ph: parseFloat(getElement("#c-ph").value),
-                    notes: getElement("#c-notes").value.trim()
+                    ...readAdvisoryInputs("c")
                 };
                 const res = await fetchApi("/advisories", payload, "POST");
                 showToast(`Created Advisory #${res.advisory.id} (${capitalizeFirstLetter(res.advisory.recommended_crop)})!`);
                 createPanel.hidden = true;
                 createForm.reset();
-                getElement("#c-acres").value = "2.5";
-                getElement("#c-N").value = "90";
-                getElement("#c-P").value = "42";
-                getElement("#c-K").value = "43";
-                getElement("#c-ph").value = "6.5";
                 await refreshAll();
             });
         };
@@ -2231,17 +2210,8 @@ pageControllers.saved_advisories = async function () {
         editForm.onsubmit = event => {
             event.preventDefault();
             const recId = Number(getElement("#edit-rec-id").value);
-            const payload = {
-                plot_name: getElement("#e-plot").value.trim(),
-                acres: parseFloat(getElement("#e-acres").value),
-                N: parseFloat(getElement("#e-N").value),
-                P: parseFloat(getElement("#e-P").value),
-                K: parseFloat(getElement("#e-K").value),
-                ph: parseFloat(getElement("#e-ph").value),
-                notes: getElement("#e-notes").value.trim()
-            };
             executeWithLoadingState(getElement("#save-edit-btn"), async () => {
-                const res = await fetchApi(`/advisories/${recId}`, payload, "PUT");
+                const res = await fetchApi(`/advisories/${recId}`, readAdvisoryInputs("e"), "PUT");
                 closeEditModal();
                 showToast(`Updated Advisory #${recId} -> ${capitalizeFirstLetter(res.advisory.recommended_crop)} (${res.advisory.suitability_score}%)`);
                 await refreshAll();
