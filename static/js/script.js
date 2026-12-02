@@ -181,14 +181,15 @@ function showToast(message, type = "ok") {
  * Calls a FastAPI endpoint (GET when requestBody is null, POST JSON otherwise)
  * and throws a readable Error message if the request fails.
  */
-async function fetchApi(url, requestBody = null) {
+async function fetchApi(url, requestBody = null, method = null) {
     let response;
     try {
-        const fetchOptions = requestBody ? {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(requestBody)
-        } : undefined;
+        const httpMethod = method || (requestBody ? "POST" : "GET");
+        const fetchOptions = { method: httpMethod };
+        if (requestBody !== null) {
+            fetchOptions.headers = { "Content-Type": "application/json" };
+            fetchOptions.body = JSON.stringify(requestBody);
+        }
 
         response = await fetch(url, fetchOptions);
     } catch {
@@ -678,6 +679,7 @@ pageControllers.recommendation = async function () {
             };
 
             displayRecommendationResult(predictionResult, baseConditions);
+            setupSaveAdvisory(conditionsPayload, predictionResult);
             getElement("#result").scrollIntoView({ behavior: "smooth", block: "start" });
         });
     };
@@ -2006,6 +2008,364 @@ pageControllers.schemes = async function () {
         const selectedState = stateInput?.value.trim() || "Telangana";
         executeWithLoadingState(submitBtn, () => loadAndDisplaySchemes(selectedCrop, selectedState));
     };
+};
+
+// ----------------------------------------------------------------------------
+// 4.10 Save Advisory Helper (Recommendation Page) & Saved Advisories Page (CRUD)
+// ----------------------------------------------------------------------------
+
+function setupSaveAdvisory(conditionsPayload, predictionResult) {
+    const wrapper = getElement("#save-advisory-wrapper");
+    const form = getElement("#save-advisory-form");
+    const feedback = getElement("#save-advisory-feedback");
+    const submitBtn = getElement("#save-advisory-btn");
+    if (!wrapper || !form) return;
+
+    if (!predictionResult || predictionResult.status === "OUT_OF_RANGE") {
+        wrapper.hidden = true;
+        return;
+    }
+
+    wrapper.hidden = false;
+    if (feedback) feedback.innerHTML = "";
+
+    form.onsubmit = function (event) {
+        event.preventDefault();
+        const farmerName = getElement("#save-farmer-name")?.value.trim();
+        const plotName = getElement("#save-plot-name")?.value.trim();
+        const acres = parseFloat(getElement("#save-acres")?.value);
+        const notes = getElement("#save-notes")?.value.trim() || "";
+
+        if (!farmerName || farmerName.length < 2) {
+            showToast("Please enter a valid Farmer Name (at least 2 characters).", "error");
+            return;
+        }
+        if (!plotName || plotName.length < 2) {
+            showToast("Please enter a Plot / Field Name.", "error");
+            return;
+        }
+        if (!acres || acres <= 0) {
+            showToast("Enter a valid farm area in Acres (> 0).", "error");
+            return;
+        }
+
+        const weather = predictionResult.weather || {};
+        const payload = {
+            farmer_name: farmerName,
+            state: conditionsPayload.location?.state || "Telangana",
+            district: conditionsPayload.location?.district || "",
+            plot_name: plotName,
+            acres,
+            N: conditionsPayload.N,
+            P: conditionsPayload.P,
+            K: conditionsPayload.K,
+            ph: conditionsPayload.ph,
+            recommended_crop: predictionResult.crop,
+            suitability_score: predictionResult.suitability_score,
+            verdict: predictionResult.verdict,
+            temperature: weather.temperature ?? 26.5,
+            humidity: weather.humidity ?? 68.0,
+            rainfall: weather.rainfall ?? 185.0,
+            notes
+        };
+
+        executeWithLoadingState(submitBtn, async () => {
+            const res = await fetchApi("/advisories", payload, "POST");
+            const saved = res.advisory;
+            showToast(`Saved advisory #${saved.id} for ${saved.farmer_name} in MySQL!`);
+            if (feedback) {
+                feedback.innerHTML = `
+                    <div class="alert ok">
+                        <b><i class="fa-solid fa-circle-check"></i> Saved to MySQL (#${saved.id}):</b>
+                        ${escapeHtml(saved.farmer_name)} · ${escapeHtml(saved.plot_name)} (${saved.acres} acres) &rarr;
+                        <b>${escapeHtml(capitalizeFirstLetter(saved.recommended_crop))}</b> (${saved.suitability_score}%).
+                        <a href="/saved-advisories" style="margin-left:6px;font-weight:700">Open Saved Plans &rarr;</a>
+                    </div>
+                `;
+            }
+        });
+    };
+}
+
+pageControllers.saved_advisories = async function () {
+    const dbHealthText = getElement("#db-health-text");
+    const listBox = getElement("#advisories-list");
+    const farmersBox = getElement("#farmers-list");
+    const filterForm = getElement("#advisory-filter-form");
+    const resetBtn = getElement("#q-reset-btn");
+    const createToggle = getElement("#toggle-create-advisory");
+    const createPanel = getElement("#create-advisory-panel");
+    const createClose = getElement("#close-create-advisory");
+    const createForm = getElement("#create-advisory-form");
+    const editModal = getElement("#edit-advisory-modal");
+    const editForm = getElement("#edit-advisory-form");
+
+    let currentItems = [];
+
+    const createLocationPicker = setupLocationAutocomplete({
+        stateInput: getElement("#c-state"),
+        stateSuggestions: getElement("#c-state-suggestions"),
+        districtInput: getElement("#c-district"),
+        districtSuggestions: getElement("#c-district-suggestions")
+    });
+
+    if (createToggle && createPanel) {
+        createToggle.onclick = () => { createPanel.hidden = !createPanel.hidden; };
+    }
+    if (createClose && createPanel) {
+        createClose.onclick = () => { createPanel.hidden = true; };
+    }
+
+    function openEditModal(item) {
+        if (!editModal) return;
+        getElement("#edit-rec-id").value = item.id;
+        getElement("#edit-rec-id-label").innerText = `#${item.id} (${item.farmer_name})`;
+        getElement("#e-plot").value = item.plot_name;
+        getElement("#e-acres").value = item.acres;
+        getElement("#e-N").value = item.N;
+        getElement("#e-P").value = item.P;
+        getElement("#e-K").value = item.K;
+        getElement("#e-ph").value = item.ph;
+        getElement("#e-notes").value = item.notes || "";
+        editModal.style.display = "flex";
+    }
+
+    function closeEditModal() {
+        if (editModal) editModal.style.display = "none";
+    }
+
+    if (getElement("#close-edit-modal")) getElement("#close-edit-modal").onclick = closeEditModal;
+    if (getElement("#cancel-edit-btn")) getElement("#cancel-edit-btn").onclick = closeEditModal;
+
+    async function loadDbHealth() {
+        if (!dbHealthText) return;
+        try {
+            const h = await fetchApi("/db/health");
+            dbHealthText.innerHTML = `
+                ${renderBadge("ok", `${h.engine} Connected`)}
+                <b>${escapeHtml(h.database)}</b> on <code>${escapeHtml(h.host)}:${h.port}</code> ·
+                Crops: <b>${h.tables.crops}</b> · Schemes: <b>${h.tables.government_schemes}</b> ·
+                Farmers: <b>${h.tables.farmers}</b> · Saved Advisories: <b>${h.tables.saved_recommendations}</b>
+            `;
+        } catch (err) {
+            dbHealthText.innerHTML = `${renderBadge("out", "MySQL Unavailable")} ${escapeHtml(err.message)}`;
+        }
+    }
+
+    async function loadFarmers() {
+        if (!farmersBox) return;
+        try {
+            const data = await fetchApi("/farmers");
+            const farmers = data.farmers || [];
+            if (!farmers.length) {
+                farmersBox.innerHTML = `<div class="note">No farmers saved yet. Create an advisory above to register a farmer automatically.</div>`;
+                return;
+            }
+            farmersBox.innerHTML = `
+                <div class="tw" style="overflow-x:auto">
+                    <table style="width:100%;border-collapse:collapse;text-align:left">
+                        <thead>
+                            <tr>
+                                <th>Farmer ID</th>
+                                <th>Farmer Name</th>
+                                <th>State</th>
+                                <th>District</th>
+                                <th>Saved Advisories</th>
+                                <th style="text-align:right">Action (Cascade Delete)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${farmers.map(f => `
+                                <tr>
+                                    <td><b>#${f.id}</b></td>
+                                    <td>${escapeHtml(f.farmer_name)}</td>
+                                    <td>${escapeHtml(f.state)}</td>
+                                    <td>${escapeHtml(f.district || "–")}</td>
+                                    <td><span class="badge b-low">${f.advisory_count}</span></td>
+                                    <td style="text-align:right">
+                                        <button type="button" class="btn ghost sm" data-del-farmer="${f.id}" style="color:#b91c1c">
+                                            <i class="fa-solid fa-trash"></i> Delete Farmer
+                                        </button>
+                                    </td>
+                                </tr>
+                            `).join("")}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+            farmersBox.querySelectorAll("[data-del-farmer]").forEach(btn => {
+                btn.onclick = async () => {
+                    const fid = btn.getAttribute("data-del-farmer");
+                    if (!confirm(`Delete Farmer #${fid}? All linked advisories will also be deleted via ON DELETE CASCADE.`)) return;
+                    await fetchApi(`/farmers/${fid}`, null, "DELETE");
+                    showToast(`Farmer #${fid} and linked advisories deleted from MySQL.`);
+                    await refreshAll();
+                };
+            });
+        } catch (err) {
+            farmersBox.innerHTML = `<div class="alert bad">${escapeHtml(err.message)}</div>`;
+        }
+    }
+
+    async function loadAdvisories() {
+        if (!listBox) return;
+        const farmer = getElement("#q-farmer")?.value.trim() || "";
+        const state = getElement("#q-state")?.value.trim() || "";
+        const crop = getElement("#q-crop")?.value.trim() || "";
+        const params = new URLSearchParams();
+        if (farmer) params.set("farmer_name", farmer);
+        if (state) params.set("state", state);
+        if (crop) params.set("crop", crop);
+        const query = params.toString() ? `?${params.toString()}` : "";
+
+        try {
+            const res = await fetchApi(`/advisories${query}`);
+            currentItems = res.advisories || [];
+            if (!currentItems.length) {
+                listBox.innerHTML = `
+                    <div class="panel">
+                        <div class="empty">
+                            <i class="fa-solid fa-database"></i>No saved farm advisories found in MySQL. Click <b>Add New Advisory</b> or save one from <a href="/recommendation">Recommend</a>.
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            listBox.innerHTML = currentItems.map(item => `
+                <div class="panel" style="margin-bottom:14px">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:12px">
+                        <div>
+                            ${renderBadge(getStatusBadgeClass(item.verdict), `${item.verdict} · ${item.suitability_score}%`)}
+                            <span class="badge b-low" style="margin-left:6px">Record #${item.id} · Farmer #${item.farmer_id}</span>
+                            <h3 style="margin:8px 0 2px">
+                                ${escapeHtml(capitalizeFirstLetter(item.recommended_crop))} &mdash; ${escapeHtml(item.plot_name)}
+                            </h3>
+                            <div class="note" style="margin:0">
+                                <b>Farmer:</b> ${escapeHtml(item.farmer_name)} ·
+                                <b>Location:</b> ${escapeHtml(item.district ? item.district + ", " : "")}${escapeHtml(item.state)} ·
+                                <b>Area:</b> ${item.acres} Acres
+                                ${item.notes ? ` · <b>Notes:</b> ${escapeHtml(item.notes)}` : ""}
+                            </div>
+                        </div>
+                        <div class="inl">
+                            <button type="button" class="btn ghost sm" data-edit-id="${item.id}">
+                                <i class="fa-solid fa-pen-to-square"></i> Edit / Recalculate
+                            </button>
+                            <a class="btn ghost sm" href="/government-schemes?crop=${encodeURIComponent(item.recommended_crop)}&state=${encodeURIComponent(item.state)}">
+                                <i class="fa-solid fa-building-columns"></i> Schemes
+                            </a>
+                            <button type="button" class="btn ghost sm" data-del-id="${item.id}" style="color:#b91c1c">
+                                <i class="fa-solid fa-trash"></i> Delete
+                            </button>
+                        </div>
+                    </div>
+                    <div class="kv">
+                        <div><b>N:${item.N} · P:${item.P} · K:${item.K} · pH:${item.ph}</b><span>Saved Soil Inputs</span></div>
+                        <div><b>${item.urea_kg} kg Urea · ${item.dap_kg} kg DAP · ${item.mop_kg} kg MOP</b><span>Fertilizer Plan (${item.acres} ac)</span></div>
+                        <div><b>₹${Number(item.estimated_cost_inr).toLocaleString("en-IN")}</b><span>Est. Fertilizer Cost</span></div>
+                        <div><b>${item.temperature}°C · ${item.humidity}% · ${item.rainfall} mm</b><span>Climate Snapshot</span></div>
+                    </div>
+                </div>
+            `).join("");
+
+            listBox.querySelectorAll("[data-edit-id]").forEach(btn => {
+                btn.onclick = () => {
+                    const id = Number(btn.getAttribute("data-edit-id"));
+                    const found = currentItems.find(x => x.id === id);
+                    if (found) openEditModal(found);
+                };
+            });
+
+            listBox.querySelectorAll("[data-del-id]").forEach(btn => {
+                btn.onclick = async () => {
+                    const id = Number(btn.getAttribute("data-del-id"));
+                    if (!confirm(`Delete Saved Advisory #${id} from MySQL?`)) return;
+                    await fetchApi(`/advisories/${id}`, null, "DELETE");
+                    showToast(`Advisory #${id} deleted from MySQL.`);
+                    await refreshAll();
+                };
+            });
+        } catch (err) {
+            listBox.innerHTML = `<div class="alert bad"><b>Error loading advisories:</b> ${escapeHtml(err.message)}</div>`;
+        }
+    }
+
+    async function refreshAll() {
+        await Promise.all([loadDbHealth(), loadAdvisories(), loadFarmers()]);
+    }
+
+    if (filterForm) {
+        filterForm.onsubmit = event => {
+            event.preventDefault();
+            executeWithLoadingState(getElement("#q-submit-btn"), loadAdvisories);
+        };
+    }
+
+    if (resetBtn) {
+        resetBtn.onclick = () => {
+            getElement("#q-farmer").value = "";
+            getElement("#q-state").value = "";
+            getElement("#q-crop").value = "";
+            loadAdvisories();
+        };
+    }
+
+    if (createForm) {
+        createForm.onsubmit = event => {
+            event.preventDefault();
+            createLocationPicker.hideAll();
+            executeWithLoadingState(getElement("#c-submit-btn"), async () => {
+                const loc = await createLocationPicker.validateSelection();
+                const payload = {
+                    farmer_name: getElement("#c-farmer").value.trim(),
+                    plot_name: getElement("#c-plot").value.trim(),
+                    acres: parseFloat(getElement("#c-acres").value),
+                    state: loc.state,
+                    district: loc.district,
+                    N: parseFloat(getElement("#c-N").value),
+                    P: parseFloat(getElement("#c-P").value),
+                    K: parseFloat(getElement("#c-K").value),
+                    ph: parseFloat(getElement("#c-ph").value),
+                    notes: getElement("#c-notes").value.trim()
+                };
+                const res = await fetchApi("/advisories", payload, "POST");
+                showToast(`Created Advisory #${res.advisory.id} (${capitalizeFirstLetter(res.advisory.recommended_crop)})!`);
+                createPanel.hidden = true;
+                createForm.reset();
+                getElement("#c-acres").value = "2.5";
+                getElement("#c-N").value = "90";
+                getElement("#c-P").value = "42";
+                getElement("#c-K").value = "43";
+                getElement("#c-ph").value = "6.5";
+                await refreshAll();
+            });
+        };
+    }
+
+    if (editForm) {
+        editForm.onsubmit = event => {
+            event.preventDefault();
+            const recId = Number(getElement("#edit-rec-id").value);
+            const payload = {
+                plot_name: getElement("#e-plot").value.trim(),
+                acres: parseFloat(getElement("#e-acres").value),
+                N: parseFloat(getElement("#e-N").value),
+                P: parseFloat(getElement("#e-P").value),
+                K: parseFloat(getElement("#e-K").value),
+                ph: parseFloat(getElement("#e-ph").value),
+                notes: getElement("#e-notes").value.trim()
+            };
+            executeWithLoadingState(getElement("#save-edit-btn"), async () => {
+                const res = await fetchApi(`/advisories/${recId}`, payload, "PUT");
+                closeEditModal();
+                showToast(`Updated Advisory #${recId} -> ${capitalizeFirstLetter(res.advisory.recommended_crop)} (${res.advisory.suitability_score}%)`);
+                await refreshAll();
+            });
+        };
+    }
+
+    await refreshAll();
 };
 
 

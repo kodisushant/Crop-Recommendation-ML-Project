@@ -1,19 +1,12 @@
-"""Government Schemes Database and Query Module for Crop Advisor.
+"""Government Schemes Database and Query Module for Crop Advisor (MySQL-backed).
 
 Provides structured, authentic Central and State government agricultural schemes,
 subsidies, crop insurance, and farmer support programs for every Indian state
-and recommended crop. Beginner-friendly and self-contained with SQLite.
+and recommended crop, stored in MySQL (`government_schemes` table).
 """
 
-import os
-import sqlite3
-from pathlib import Path
 from typing import List, Dict, Any
-
-# Define paths
-BASE_DIR = Path(__file__).resolve().parents[2]
-DATA_DIR = BASE_DIR / "data"
-DB_PATH = DATA_DIR / "government_schemes.db"
+from . import mysql_db as MDB
 
 # Crop categories helper to cleanly map 22 dataset crops to agronomic categories
 CROP_CATEGORIES = {
@@ -545,116 +538,29 @@ SEED_SCHEMES = [
 ]
 
 
-def init_db() -> None:
-    """Initialize SQLite database and create tables if not present."""
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS schemes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL UNIQUE,
-            level TEXT NOT NULL,
-            state TEXT NOT NULL,
-            crop_category TEXT NOT NULL,
-            applicable_crops TEXT NOT NULL,
-            benefits TEXT NOT NULL,
-            eligibility TEXT NOT NULL,
-            how_to_apply TEXT NOT NULL,
-            portal_link TEXT NOT NULL
-        )
-    """)
+_mysql_initialized = False
 
-    # Insert or update all seed schemes so corrections reach existing installations.
-    for s in SEED_SCHEMES:
-        values = (s["level"], s["state"], s["crop_category"], s["applicable_crops"],
-                  s["benefits"], s["eligibility"], s["how_to_apply"], s["portal_link"])
-        cursor.execute("SELECT id FROM schemes WHERE name = ?", (s["name"],))
-        existing = cursor.fetchone()
-        if existing:
-            cursor.execute("""
-                UPDATE schemes SET level = ?, state = ?, crop_category = ?, applicable_crops = ?,
-                    benefits = ?, eligibility = ?, how_to_apply = ?, portal_link = ?
-                WHERE id = ?
-            """, (*values, existing[0]))
-        else:
-            cursor.execute("""
-                INSERT INTO schemes (name, level, state, crop_category, applicable_crops, benefits, eligibility, how_to_apply, portal_link)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (s["name"], *values))
-    conn.commit()
-    conn.close()
+
+def init_db() -> bool:
+    """Initialize MySQL schema and seed crops & government schemes tables."""
+    global _mysql_initialized
+    from . import crop_data as C
+    try:
+        MDB.init_mysql_schema()
+        MDB.seed_reference_data(C.CROPS, CROP_CATEGORIES, SEED_SCHEMES)
+        _mysql_initialized = True
+        return True
+    except MDB.DatabaseUnavailableError as exc:
+        MDB.log.warning("MySQL schema init skipped until credentials are ready: %s", exc)
+        return False
 
 
 def get_schemes_for_crop_and_state(crop: str, state: str) -> List[Dict[str, Any]]:
-    """
-    Query government schemes applicable specifically to the given recommended crop and state.
-    
-    A scheme matches if:
-    1. State matches the user's state OR is nationwide ('ALL')
-    2. AND the scheme covers all crops ('ALL'), or the specific crop, or the crop's category.
-    """
-    if not DB_PATH.exists():
+    """Query government schemes from MySQL applicable to the given crop and state."""
+    if not _mysql_initialized:
         init_db()
-
-    crop_clean = (crop or "").strip().lower()
-    state_clean = (state or "").strip()
-    category = CROP_CATEGORIES.get(crop_clean, "General")
-
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-
-    # Query schemes where state is ALL or matches the user's state
-    cursor.execute("""
-        SELECT id, name, level, state, crop_category, applicable_crops, benefits, eligibility, how_to_apply, portal_link
-        FROM schemes
-        ORDER BY CASE WHEN level = 'State' THEN 1 ELSE 2 END, id ASC
-    """)
-    rows = cursor.fetchall()
-    conn.close()
-
-    results = []
-    for row in rows:
-        (s_id, name, level, s_state, s_category, s_crops, benefits, eligibility, how_to_apply, portal_link) = row
-
-        # 1. State matching check
-        is_state_match = (
-            s_state.upper() == "ALL"
-            or s_state.lower() == state_clean.lower()
-            or state_clean.lower() in s_state.lower()
-            or s_state.lower() in state_clean.lower()
-        )
-        if not is_state_match:
-            continue
-
-        # 2. Crop matching check
-        crops_list = [c.strip().lower() for c in s_crops.split(",") if c.strip()]
-        is_crop_match = (
-            "all" in crops_list
-            or crop_clean in crops_list
-            or s_category.lower() == category.lower()
-            or s_category.upper() == "ALL"
-        )
-        if not is_crop_match:
-            continue
-
-        badge = f"{level} Scheme" if s_state.upper() == "ALL" else f"{level} Scheme ({state_clean})"
-
-        results.append({
-            "id": s_id,
-            "name": name,
-            "level": level,
-            "state": s_state,
-            "crop_category": s_category,
-            "badge": badge,
-            "benefits": benefits,
-            "eligibility": eligibility,
-            "how_to_apply": how_to_apply,
-            "portal_link": portal_link,
-        })
-
-    return results
+    return MDB.fetch_schemes_from_mysql(crop=crop, state=state, categories_dict=CROP_CATEGORIES)
 
 
-# Automatically ensure DB is created upon import
+# Automatically ensure MySQL schema & seed data are created upon import when configured
 init_db()

@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+
+{% block title %}Saved Farm Advisories (MySQL){% endblock %}
+
+{% block body %}
+<div class="app-head">
+    <div class="wrap">
+        <h1><i class="fa-solid fa-database"></i> Saved Farm Advisories</h1>
+        <p>Create, view, edit, recalculate, and manage your saved farm recommendations stored in MySQL.</p>
+    </div>
+</div>
+
+<main class="app">
+    <div class="wrap">
+        <!-- MySQL Status & Schema Summary Bar -->
+        <div class="panel" id="db-health-bar" style="margin-bottom:20px;border-left:4px solid var(--fresh)">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+                <div>
+                    <h3 style="margin:0 0 4px"><i class="fa-solid fa-server"></i> MySQL Database Status</h3>
+                    <div id="db-health-text" class="note" style="margin:0">Checking MySQL connection…</div>
+                </div>
+                <div class="inl">
+                    <button type="button" class="btn sm" id="toggle-create-advisory">
+                        <i class="fa-solid fa-plus"></i> Add New Advisory
+                    </button>
+                    <a href="/recommendation" class="btn ghost sm">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> Open Recommender
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Inline CREATE Form (hidden until clicked) -->
+        <div class="panel" id="create-advisory-panel" hidden style="margin-bottom:20px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+                <h3 style="margin:0"><i class="fa-solid fa-file-circle-plus"></i> Create New Farm Advisory</h3>
+                <button type="button" class="btn ghost sm" id="close-create-advisory">Cancel</button>
+            </div>
+            <form id="create-advisory-form" novalidate>
+                <div class="fg">
+                    <div>
+                        <label for="c-farmer">Farmer Name</label>
+                        <input type="text" id="c-farmer" placeholder="e.g. Suresh Reddy" required>
+                    </div>
+                    <div>
+                        <label for="c-plot">Plot / Field Name</label>
+                        <input type="text" id="c-plot" placeholder="e.g. East Canal Plot" required>
+                    </div>
+                    <div>
+                        <label for="c-acres">Area (Acres)</label>
+                        <input type="number" id="c-acres" min="0.1" max="10000" step="0.1" value="2.5" required>
+                    </div>
+                    <div class="city-ac" style="width:100%;max-width:none">
+                        <label for="c-state">State / UT</label>
+                        <input type="text" id="c-state" autocomplete="off" placeholder="e.g. Telangana" required
+                            role="combobox" aria-autocomplete="list" aria-controls="c-state-suggestions" aria-expanded="false">
+                        <ul id="c-state-suggestions" class="ac-list" role="listbox" hidden></ul>
+                    </div>
+                    <div class="city-ac" style="width:100%;max-width:none">
+                        <label for="c-district">District</label>
+                        <input type="text" id="c-district" autocomplete="off" placeholder="e.g. Hyderabad" required
+                            role="combobox" aria-autocomplete="list" aria-controls="c-district-suggestions" aria-expanded="false">
+                        <ul id="c-district-suggestions" class="ac-list" role="listbox" hidden></ul>
+                    </div>
+                    <div>
+                        <label for="c-notes">Notes</label>
+                        <input type="text" id="c-notes" placeholder="e.g. Kharif 2026 plan">
+                    </div>
+                    <div>
+                        <label for="c-N">Nitrogen (N)</label>
+                        <input type="number" id="c-N" min="0" max="300" step="1" value="90" required>
+                    </div>
+                    <div>
+                        <label for="c-P">Phosphorus (P)</label>
+                        <input type="number" id="c-P" min="0" max="300" step="1" value="42" required>
+                    </div>
+                    <div>
+                        <label for="c-K">Potassium (K)</label>
+                        <input type="number" id="c-K" min="0" max="400" step="1" value="43" required>
+                    </div>
+                    <div>
+                        <label for="c-ph">Soil pH</label>
+                        <input type="number" id="c-ph" min="0" max="14" step="0.1" value="6.5" required>
+                    </div>
+                </div>
+                <div class="inl" style="margin-top:14px">
+                    <button type="submit" class="btn" id="c-submit-btn">
+                        <span class="spinner"></span>
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> Predict &amp; Save to MySQL
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- READ Filter Bar -->
+        <form id="advisory-filter-form" class="panel inl" style="margin-bottom:20px" novalidate>
+            <div>
+                <label for="q-farmer">Filter by Farmer Name</label>
+                <input type="text" id="q-farmer" placeholder="All farmers">
+            </div>
+            <div>
+                <label for="q-state">Filter by State</label>
+                <input type="text" id="q-state" placeholder="All states">
+            </div>
+            <div>
+                <label for="q-crop">Filter by Crop</label>
+                <input type="text" id="q-crop" placeholder="All crops">
+            </div>
+            <button type="submit" class="btn sm" id="q-submit-btn">
+                <span class="spinner"></span>
+                <i class="fa-solid fa-magnifying-glass"></i> Search
+            </button>
+            <button type="button" class="btn ghost sm" id="q-reset-btn">
+                <i class="fa-solid fa-arrows-rotate"></i> Reset
+            </button>
+        </form>
+
+        <!-- Saved Advisories Results -->
+        <div id="advisories-list">
+            <div class="panel">
+                <div class="empty"><i class="fa-solid fa-spinner fa-spin"></i>Loading saved advisories from MySQL…</div>
+            </div>
+        </div>
+
+        <!-- Inline UPDATE Modal -->
+        <div id="edit-advisory-modal" style="position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:none;align-items:center;justify-content:center;padding:16px">
+            <div class="panel" style="max-width:600px;width:100%;max-height:90vh;overflow-y:auto;background:#fff">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+                    <h3 style="margin:0"><i class="fa-solid fa-pen-to-square"></i> Update Saved Advisory <span id="edit-rec-id-label"></span></h3>
+                    <button type="button" class="btn ghost sm" id="close-edit-modal">&times;</button>
+                </div>
+                <p class="note" style="margin-top:0">
+                    Updating soil readings or acreage automatically recalculates the recommended crop and fertilizer quota in MySQL.
+                </p>
+                <form id="edit-advisory-form" novalidate>
+                    <input type="hidden" id="edit-rec-id">
+                    <div class="fg">
+                        <div>
+                            <label for="e-plot">Plot / Field Name</label>
+                            <input type="text" id="e-plot" required>
+                        </div>
+                        <div>
+                            <label for="e-acres">Area (Acres)</label>
+                            <input type="number" id="e-acres" min="0.1" max="10000" step="0.1" required>
+                        </div>
+                        <div>
+                            <label for="e-N">Nitrogen (N)</label>
+                            <input type="number" id="e-N" min="0" max="300" step="1" required>
+                        </div>
+                        <div>
+                            <label for="e-P">Phosphorus (P)</label>
+                            <input type="number" id="e-P" min="0" max="300" step="1" required>
+                        </div>
+                        <div>
+                            <label for="e-K">Potassium (K)</label>
+                            <input type="number" id="e-K" min="0" max="400" step="1" required>
+                        </div>
+                        <div>
+                            <label for="e-ph">Soil pH</label>
+                            <input type="number" id="e-ph" min="0" max="14" step="0.1" required>
+                        </div>
+                    </div>
+                    <div style="margin-top:12px">
+                        <label for="e-notes">Notes</label>
+                        <input type="text" id="e-notes" maxlength="255">
+                    </div>
+                    <div class="inl" style="margin-top:16px;justify-content:flex-end">
+                        <button type="button" class="btn ghost sm" id="cancel-edit-btn">Cancel</button>
+                        <button type="submit" class="btn sm" id="save-edit-btn">
+                            <span class="spinner"></span>
+                            <i class="fa-solid fa-check"></i> Update &amp; Recalculate
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Saved Farmers Summary (Shows 3NF Farmers Table & Cascading Delete) -->
+        <div class="panel" style="margin-top:24px">
+            <h3><i class="fa-solid fa-users"></i> Registered Farmers (`farmers` Table)</h3>
+            <p class="note" style="margin-top:0">
+                Each farmer is stored once in MySQL (`id`, `farmer_name`, `state`, `district`) and linked to `saved_recommendations` via Foreign Key (`ON DELETE CASCADE`).
+            </p>
+            <div id="farmers-list">Loading farmers…</div>
+        </div>
+    </div>
+</main>
+{% endblock %}

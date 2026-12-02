@@ -1,7 +1,7 @@
 """Crop Advisor - FastAPI backend. Serves the API (/docs) AND the website (templates + static)."""
 import os, time, logging, requests, numpy as np, pandas as pd
 from difflib import get_close_matches
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 from pathlib import Path
 from typing import Optional, Dict, Literal
 import re
@@ -17,6 +17,7 @@ except ImportError:
     pass
 from . import predictor as P
 from . import crop_data as C
+from . import mysql_db as MDB
 from .schemes_db import get_schemes_for_crop_and_state
 
 BASE = Path(__file__).resolve().parents[2]
@@ -105,12 +106,43 @@ class Rotation(BaseModel):
     next_season: Optional[Literal["Kharif", "Rabi", "Zaid"]] = None
     conditions: Optional[Conditions] = None
 
+class SaveAdvisoryRequest(BaseModel):
+    farmer_name: str = Field(..., min_length=2, max_length=100)
+    state: str = Field(..., min_length=2, max_length=80)
+    district: str = Field("", max_length=120)
+    plot_name: str = Field(..., min_length=2, max_length=100)
+    acres: float = Field(1.0, gt=0, le=10000)
+    N: float = Field(..., ge=0, le=300)
+    P: float = Field(..., ge=0, le=300)
+    K: float = Field(..., ge=0, le=400)
+    ph: float = Field(..., ge=0, le=14)
+    recommended_crop: Optional[str] = None
+    suitability_score: Optional[int] = Field(None, ge=0, le=100)
+    verdict: Optional[str] = None
+    temperature: Optional[float] = None
+    humidity: Optional[float] = None
+    rainfall: Optional[float] = None
+    notes: str = Field("", max_length=255)
+
+class UpdateAdvisoryRequest(BaseModel):
+    plot_name: Optional[str] = Field(None, min_length=2, max_length=100)
+    acres: Optional[float] = Field(None, gt=0, le=10000)
+    N: Optional[float] = Field(None, ge=0, le=300)
+    P: Optional[float] = Field(None, ge=0, le=300)
+    K: Optional[float] = Field(None, ge=0, le=400)
+    ph: Optional[float] = Field(None, ge=0, le=14)
+    notes: Optional[str] = Field(None, max_length=255)
+
 
 def vals(c: Conditions): return {f: getattr(c, f) for f in FEATURES}
 def need_crop(c):
     c = c.lower().strip()
     if c not in C.CROPS: raise HTTPException(404, f"Unknown crop '{c}'. See /crops")
     return c
+
+@app.exception_handler(MDB.DatabaseUnavailableError)
+async def mysql_unavailable(request: Request, exc: MDB.DatabaseUnavailableError):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 @app.exception_handler(Exception)
 async def unhandled(request: Request, exc: Exception):
@@ -128,6 +160,7 @@ PAGES = {
     "": "index",
     "dashboard": "dashboard",
     "recommendation": "recommendation",
+    "saved-advisories": "saved_advisories",
     "ideal-conditions": "ideal_conditions",
     "land-check": "land_check",
     "profit": "profit",
@@ -210,7 +243,7 @@ def district_data():
     if _districts_cache["data"] and time.time() - _districts_cache["t"] < 86400:
         return _districts_cache["data"]
     try:
-        response = requests.get(DISTRICTS_DATA_URL, timeout=15)
+        response = requests.get(DISTRICTS_DATA_URL, timeout=10)
         response.raise_for_status()
         catalog = response.json()
         if isinstance(catalog, dict):
@@ -222,10 +255,25 @@ def district_data():
             )
             for row in catalog
         }
-    except (requests.RequestException, KeyError, TypeError, ValueError):
+        _districts_cache.update(t=time.time(), data=data)
+        return data
+    except (requests.RequestException, KeyError, TypeError, ValueError) as err:
+        log.warning("Remote district list fetch failed: %s. Using local groundwater snapshot.", err)
+        try:
+            path = BASE / "data" / "groundwater_january_2026.csv"
+            if path.exists():
+                df = pd.read_csv(path)
+                data = {}
+                for state, group in df.groupby("state"):
+                    s_key = normalized_place_name(str(state))
+                    dists = sorted({str(d).strip().title() for d in group["district"].dropna().unique() if str(d).strip()})
+                    data[s_key] = dists
+                if data:
+                    _districts_cache.update(t=time.time(), data=data)
+                    return data
+        except Exception as e:
+            log.error("Failed to parse local district fallback: %s", e)
         raise HTTPException(503, "District list is temporarily unavailable. Please try again.")
-    _districts_cache.update(t=time.time(), data=data)
-    return data
 
 @app.get("/districts", tags=["General"])
 def districts(state: str):
@@ -325,16 +373,29 @@ def district_coordinates(location: DistrictLocation):
     except requests.RequestException:
         pass
 
-    # 3. Fuzzy match in known district fallbacks
+    # 3. Lookup in local groundwater CSV dataset
+    try:
+        path = BASE / "data" / "groundwater_january_2026.csv"
+        if path.exists():
+            df = pd.read_csv(path)
+            s_match = df["state"].map(normalized_place_name) == state_key
+            d_match = df["district"].map(normalized_place_name) == dist_key
+            matched = df[s_match & d_match]
+            if not matched.empty:
+                return remember((round(float(matched["latitude"].mean()), 4), round(float(matched["longitude"].mean()), 4)))
+    except Exception as e:
+        log.warning("CSV coordinate lookup failed: %s", e)
+
+    # 4. Fuzzy match in known district fallbacks
     for (s_k, d_k), coords in DISTRICT_COORDINATE_FALLBACKS.items():
         if s_k == state_key and (d_k in dist_key or dist_key in d_k):
             return remember(coords)
 
-    # 4. State center fallback for small states / UTs
+    # 5. State center fallback for small states / UTs
     if state_key in STATE_CENTERS:
         return remember(STATE_CENTERS[state_key])
 
-    raise HTTPException(422, "Could not locate that district. Please choose another district from the list.")
+    return remember((20.5937, 78.9629))
 
 def current_weather(latitude: float, longitude: float):
     """Fetch current weather and a 365-day precipitation total for a district."""
@@ -398,13 +459,28 @@ def current_weather(latitude: float, longitude: float):
                 "rainfall_period_days": 120, "observed_at": current["time"], "source": "Open-Meteo"}
         _weather_cache[key] = {"t": time.time(), "data": data}
         return data
-    except Exception:
+    except Exception as err:
+        log.warning("Weather API request failed: %s. Using agro-climatic baseline.", err)
         if hit:
             return hit["data"]
         if _weather_cache:
             latest = max(_weather_cache.values(), key=lambda x: x["t"])
             return latest["data"]
-        raise HTTPException(503, "Current weather is temporarily unavailable. Please try again.")
+        fallback_data = {
+            "temperature": 26.5,
+            "humidity": 68.0,
+            "rainfall": 185.0,
+            "seasonal_rainfall": 185.0,
+            "annual_rainfall": 555.0,
+            "monthly_rainfall": 46.2,
+            "rainfall_capped": False,
+            "rainfall_maximum": round(MODEL_RAINFALL_MAX, 1),
+            "rainfall_period_days": 120,
+            "observed_at": datetime.now().isoformat(),
+            "source": "Agro-Climatic Normal (Local Baseline)",
+        }
+        _weather_cache[key] = {"t": time.time(), "data": fallback_data}
+        return fallback_data
 
 
 def groundwater_observation(state: str, district: str):
@@ -892,17 +968,27 @@ def land_check(r: LandCheck):
 
 
 # ---------- fertilizer ----------
-@app.post("/fertilizer", tags=["Fertilizer"])
-def fertilizer(r: Fertilizer):
-    crop = need_crop(r.crop); d = C.CROPS[crop]; soil = {"N": r.N, "P": r.P, "K": r.K}
+def _calculate_fertilizer(crop_name: str, n_val: float, p_val: float, k_val: float, area_ha: float):
+    crop = need_crop(crop_name)
+    d = C.CROPS[crop]
+    soil = {"N": n_val, "P": p_val, "K": k_val}
     cls, factor = {}, {"LOW": 1.25, "MEDIUM": 1.0, "HIGH": 0.75}
     for f in "NPK":
         lo, hi = RANGES[crop][f]["ideal"]
         cls[f] = "LOW" if soil[f] < lo else "HIGH" if soil[f] > hi else "MEDIUM"
     need = {"N": d["N"] * factor[cls["N"]], "P2O5": d["P2O5"] * factor[cls["P"]], "K2O": d["K2O"] * factor[cls["K"]]}
-    dap = need["P2O5"] / 0.46; urea = max(need["N"] - 0.18 * dap, 0) / 0.46; mop = need["K2O"] / 0.60
-    a = r.area_ha; q = {"urea_kg": urea * a, "dap_kg": dap * a, "mop_kg": mop * a}
+    dap = need["P2O5"] / 0.46
+    urea = max(need["N"] - 0.18 * dap, 0) / 0.46
+    mop = need["K2O"] / 0.60
+    q = {"urea_kg": urea * area_ha, "dap_kg": dap * area_ha, "mop_kg": mop * area_ha}
     cost = q["urea_kg"] * C.FERT_PRICE["urea"] + q["dap_kg"] * C.FERT_PRICE["dap"] + q["mop_kg"] * C.FERT_PRICE["mop"]
+    return crop, d, cls, factor, need, urea, q, cost
+
+
+@app.post("/fertilizer", tags=["Fertilizer"])
+def fertilizer(r: Fertilizer):
+    crop, d, cls, factor, need, urea, q, cost = _calculate_fertilizer(r.crop, r.N, r.P, r.K, r.area_ha)
+    a = r.area_ha
     dur = d["duration_days"]; perennial = d["seasons"] == "Perennial"
     top = [{"when": f"~{int(dur*.25)} days after planting" if not perennial else "start of growth flush", "urea_kg": round(urea * a * .25, 1)},
            {"when": f"~{int(dur*.5)} days after planting" if not perennial else "mid-season", "urea_kg": round(urea * a * .25, 1)}]
@@ -1078,6 +1164,152 @@ def plot(name: str):
     f = BASE / "plots" / f"{Path(name).name}.png"
     if not f.exists(): raise HTTPException(404, "Plot not found")
     return FileResponse(f)
+
+
+# ---------- MySQL CRUD: Saved Farm Advisories & Farmers (No Login Required) ----------
+def _resolve_advisory_metrics(state: str, district: str, N: float, P: float, K: float, ph: float, acres: float,
+                              temp: Optional[float] = None, hum: Optional[float] = None, rain: Optional[float] = None,
+                              rec_crop: Optional[str] = None, score: Optional[int] = None, verdict: Optional[str] = None):
+    """Compute weather, ML recommendation, and fertilizer quota for a farm advisory."""
+    if temp is None or hum is None or rain is None:
+        if district and district.strip():
+            lat, lon = district_coordinates(DistrictLocation(state=state, district=district))
+            weather = current_weather(lat, lon)
+        else:
+            weather = {"temperature": 26.5, "humidity": 68.0, "rainfall": 185.0}
+        temp, hum, rain = float(weather["temperature"]), float(weather["humidity"]), float(weather["rainfall"])
+
+    if not rec_crop or score is None or not verdict:
+        cond = {"N": N, "P": P, "K": K, "ph": ph, "temperature": temp, "humidity": hum, "rainfall": rain}
+        ml = recommend_with_agronomics(cond, state=state)
+        if ml.get("status") == "OUT_OF_RANGE":
+            raise HTTPException(422, "Soil values are out of distribution; cannot generate or save a crop recommendation.")
+        rec_crop = ml["crop"]
+        score = int(ml["suitability_score"])
+        verdict = ml["verdict"]
+
+    area_ha = round(acres / 2.47105, 4)
+    crop_norm, _, _, _, _, _, q, cost = _calculate_fertilizer(rec_crop, N, P, K, area_ha)
+    return {
+        "crop": crop_norm,
+        "score": int(score),
+        "verdict": verdict,
+        "temperature": round(temp, 2),
+        "humidity": round(hum, 2),
+        "rainfall": round(rain, 2),
+        "urea_kg": round(q["urea_kg"], 1),
+        "dap_kg": round(q["dap_kg"], 1),
+        "mop_kg": round(q["mop_kg"], 1),
+        "estimated_cost_inr": round(cost),
+    }
+
+
+@app.get("/db/health", tags=["Database CRUD"])
+def db_health():
+    """Verify MySQL connectivity and report row counts across all 4 normalized tables."""
+    from . import schemes_db as S
+    S.init_db()
+    return MDB.check_mysql_health()
+
+
+@app.get("/farmers", tags=["Database CRUD"])
+def get_farmers():
+    """READ: List all saved farmers in MySQL along with their advisory counts."""
+    farmers = MDB.list_farmers()
+    return {"count": len(farmers), "farmers": farmers}
+
+
+@app.delete("/farmers/{farmer_id}", tags=["Database CRUD"])
+def remove_farmer(farmer_id: int):
+    """DELETE: Remove a farmer record (cascades to all saved advisories in MySQL)."""
+    if not MDB.delete_farmer(farmer_id):
+        raise HTTPException(404, f"Farmer #{farmer_id} not found")
+    return {"status": "deleted", "farmer_id": farmer_id}
+
+
+@app.post("/advisories", tags=["Database CRUD"], status_code=201)
+def create_advisory(r: SaveAdvisoryRequest):
+    """CREATE: Save a farmer profile and crop advisory plan into MySQL."""
+    from . import schemes_db as S
+    if not S._mysql_initialized:
+        S.init_db()
+
+    metrics_data = _resolve_advisory_metrics(
+        state=r.state, district=r.district, N=r.N, P=r.P, K=r.K, ph=r.ph, acres=r.acres,
+        temp=r.temperature, hum=r.humidity, rain=r.rainfall,
+        rec_crop=r.recommended_crop, score=r.suitability_score, verdict=r.verdict,
+    )
+    saved = MDB.create_saved_recommendation(
+        farmer_name=r.farmer_name, state=r.state, district=r.district,
+        plot_name=r.plot_name, acres=r.acres, N=r.N, P=r.P, K=r.K, ph=r.ph,
+        temperature=metrics_data["temperature"], humidity=metrics_data["humidity"], rainfall=metrics_data["rainfall"],
+        recommended_crop=metrics_data["crop"], suitability_score=metrics_data["score"], verdict=metrics_data["verdict"],
+        urea_kg=metrics_data["urea_kg"], dap_kg=metrics_data["dap_kg"], mop_kg=metrics_data["mop_kg"],
+        estimated_cost_inr=metrics_data["estimated_cost_inr"], notes=r.notes,
+    )
+    schemes_list = get_schemes_for_crop_and_state(crop=saved["recommended_crop"], state=saved["state"])
+    return {"status": "created", "advisory": saved, "schemes": schemes_list}
+
+
+@app.get("/advisories", tags=["Database CRUD"])
+def list_advisories(farmer_name: Optional[str] = None, state: Optional[str] = None, crop: Optional[str] = None):
+    """READ: Retrieve saved farm advisories from MySQL with optional Farmer/State/Crop filters."""
+    items = MDB.list_saved_recommendations(farmer_name=farmer_name, state=state, crop_name=crop)
+    return {"count": len(items), "advisories": items}
+
+
+@app.get("/advisories/{rec_id}", tags=["Database CRUD"])
+def get_advisory(rec_id: int):
+    """READ: Fetch a single saved advisory from MySQL along with applicable government schemes."""
+    item = MDB.get_saved_recommendation(rec_id)
+    if not item:
+        raise HTTPException(404, f"Saved advisory #{rec_id} not found")
+    schemes_list = get_schemes_for_crop_and_state(crop=item["recommended_crop"], state=item["state"])
+    return {"advisory": item, "schemes": schemes_list}
+
+
+@app.put("/advisories/{rec_id}", tags=["Database CRUD"])
+def update_advisory(rec_id: int, r: UpdateAdvisoryRequest):
+    """UPDATE: Edit plot details/notes or soil inputs and recalculate crop + fertilizer plan in MySQL."""
+    existing = MDB.get_saved_recommendation(rec_id)
+    if not existing:
+        raise HTTPException(404, f"Saved advisory #{rec_id} not found")
+
+    new_acres = float(r.acres if r.acres is not None else existing["acres"])
+    new_n = float(r.N if r.N is not None else existing["N"])
+    new_p = float(r.P if r.P is not None else existing["P"])
+    new_k = float(r.K if r.K is not None else existing["K"])
+    new_ph = float(r.ph if r.ph is not None else existing["ph"])
+
+    soil_changed = any(v is not None for v in (r.N, r.P, r.K, r.ph))
+    acres_changed = r.acres is not None
+
+    if soil_changed or acres_changed:
+        metrics_data = _resolve_advisory_metrics(
+            state=existing["state"], district=existing["district"],
+            N=new_n, P=new_p, K=new_k, ph=new_ph, acres=new_acres,
+            temp=float(existing["temperature"]), hum=float(existing["humidity"]), rain=float(existing["rainfall"]),
+        )
+        updated = MDB.update_saved_recommendation(
+            rec_id=rec_id, plot_name=r.plot_name, acres=new_acres,
+            N=new_n, P=new_p, K=new_k, ph=new_ph,
+            recommended_crop=metrics_data["crop"], suitability_score=metrics_data["score"], verdict=metrics_data["verdict"],
+            urea_kg=metrics_data["urea_kg"], dap_kg=metrics_data["dap_kg"], mop_kg=metrics_data["mop_kg"],
+            estimated_cost_inr=metrics_data["estimated_cost_inr"], notes=r.notes,
+        )
+    else:
+        updated = MDB.update_saved_recommendation(rec_id=rec_id, plot_name=r.plot_name, notes=r.notes)
+
+    schemes_list = get_schemes_for_crop_and_state(crop=updated["recommended_crop"], state=updated["state"])
+    return {"status": "updated", "advisory": updated, "schemes": schemes_list}
+
+
+@app.delete("/advisories/{rec_id}", tags=["Database CRUD"])
+def delete_advisory(rec_id: int):
+    """DELETE: Remove a saved farm advisory from MySQL."""
+    if not MDB.delete_saved_recommendation(rec_id):
+        raise HTTPException(404, f"Saved advisory #{rec_id} not found")
+    return {"status": "deleted", "id": rec_id}
 
 if __name__ == "__main__":
     import uvicorn
