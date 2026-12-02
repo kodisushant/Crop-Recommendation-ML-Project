@@ -380,8 +380,8 @@ function restoreFieldInputs(featureKeys, prefix = "f-") {
  * Shared accessible dropdown autocomplete binder for an input + <ul class="ac-list">.
  * Handles input filtering, focus/click opening, mousedown selection, keyboard navigation, and outside clicks.
  */
-function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--fresh)", getItems, onSelect, limit = 10 }) {
-    if (!inputEl || !listEl) return { hide: () => {}, render: () => {} };
+function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--fresh)", getItems, onSelect, limit = 10, filterItems = true }) {
+    if (!inputEl || !listEl) return { hide: () => {}, render: () => {}, open: () => {} };
     let activeIndex = -1;
 
     const hide = () => {
@@ -400,24 +400,35 @@ function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--f
     const render = items => {
         activeIndex = -1;
         if (!items.length) return hide();
-        listEl.innerHTML = items.map((item, idx) => `
-            <li class="ac-item" role="option" data-value="${escapeHtml(item)}" data-index="${idx}">
-                <i class="fa-solid ${iconClass}" style="color:${iconColor};margin-right:6px"></i>${escapeHtml(item)}
-            </li>
-        `).join("");
+        listEl.innerHTML = items.map((item, idx) => {
+            const value = typeof item === "string" ? item : item.value;
+            const label = typeof item === "string" ? item : item.label;
+            const badgeHtml = typeof item === "string" ? "" : (item.badgeHtml || "");
+            return `
+                <li class="ac-item" role="option" data-value="${escapeHtml(value)}" data-index="${idx}">
+                    <span><i class="fa-solid ${iconClass}" style="color:${iconColor};margin-right:6px"></i>${escapeHtml(label)}</span>
+                    ${badgeHtml}
+                </li>
+            `;
+        }).join("");
         listEl.hidden = false;
         inputEl.setAttribute("aria-expanded", "true");
     };
 
-    const openList = async () => {
-        const items = await getItems(showStatusItem);
+    const openList = async (overrideQuery = null) => {
+        const rawQuery = typeof overrideQuery === "string" ? overrideQuery : (inputEl.value || "").trim();
+        const items = await getItems(showStatusItem, rawQuery);
         if (!items) return;
-        const query = (inputEl.value || "").trim().toLowerCase();
+        if (!filterItems) {
+            render(items.slice(0, limit));
+            return;
+        }
+        const query = rawQuery.toLowerCase();
         const filtered = query ? items.filter(item => item.toLowerCase().includes(query)) : items;
         render(filtered.slice(0, limit));
     };
 
-    ["input", "focus", "click"].forEach(evt => inputEl.addEventListener(evt, openList));
+    ["input", "focus", "click"].forEach(evt => inputEl.addEventListener(evt, () => openList()));
 
     listEl.addEventListener("mousedown", event => {
         const item = event.target.closest(".ac-item");
@@ -456,7 +467,7 @@ function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--f
         if (!event.target.closest(".city-ac")) hide();
     });
 
-    return { hide, render };
+    return { hide, render, open: openList };
 }
 
 /**
@@ -546,17 +557,26 @@ function setupLocationAutocomplete({ stateInput, stateSuggestions, districtInput
         },
         loadDistricts,
         // Verifies typed state and district match valid backend entries
-        validateSelection: async () => {
-            const allStates = await getStatesList();
+        validateSelection: async ({ allowEmpty = false, requireDistrict = true } = {}) => {
             const typedState = (stateInput?.value || "").trim();
+            const typedDistrict = (districtInput?.value || "").trim();
+
+            if (allowEmpty && !typedState && !typedDistrict) {
+                return { state: null, district: null };
+            }
+
+            const allStates = await getStatesList();
             const selectedState = allStates.find(s => s.toLowerCase() === typedState.toLowerCase());
             if (!selectedState) {
                 throw new Error("Choose a State / UT from the suggestions.");
             }
+            if (!typedDistrict && !requireDistrict) {
+                if (stateInput) stateInput.value = selectedState;
+                return { state: selectedState, district: null };
+            }
             if (!currentDistricts.length || stateInput?.value !== selectedState) {
                 await loadDistricts(selectedState);
             }
-            const typedDistrict = (districtInput?.value || "").trim();
             const selectedDistrict = currentDistricts.find(d => d.toLowerCase() === typedDistrict.toLowerCase());
             if (!selectedDistrict) {
                 throw new Error("Choose a complete District from the suggestions.");
@@ -1140,67 +1160,250 @@ pageControllers.land_check = async function () {
 };
 
 // ----------------------------------------------------------------------------
-// 4.6 Market Prices (Live Agmarknet & Reference Rates)
+// 4.6 Profit Estimation (with Integrated Live Market Prices)
 // ----------------------------------------------------------------------------
-pageControllers.market = async function () {
+pageControllers.profit = async function () {
     const cropSelect = getElement("#crop");
-    const stateSelect = getElement("#state");
+    const stateInput = getElement("#state");
+    const stateToggleBtn = getElement("#state-toggle");
+    const stateSuggestions = getElement("#state-suggestions");
+    const areaInput = getElement("#area");
+    const yieldInput = getElement("#yld");
+    const costInput = getElement("#cost");
     const formElement = getElement("#form");
+    const liveStatesByCrop = {};
 
-    await Promise.all([
-        populateCropDropdown(cropSelect, false),
-        populateStateDropdown(stateSelect)
-    ]);
+    await populateCropDropdown(cropSelect, false);
 
-    // Fetches market records for selected crop/state and renders table + mandi price chart
+    // Loads and caches the list of states currently returning live Agmarknet records for a crop
+    async function loadLiveStatesForCrop(crop) {
+        if (!crop) return [];
+        if (liveStatesByCrop[crop]) return liveStatesByCrop[crop];
+        try {
+            const marketResp = await fetchApi("/market/" + encodeURIComponent(crop));
+            const uniqueStates = Array.from(
+                new Set((marketResp.records || []).map(r => (r.state || "").trim()).filter(Boolean))
+            ).sort((a, b) => a.localeCompare(b));
+            liveStatesByCrop[crop] = uniqueStates;
+            return uniqueStates;
+        } catch {
+            return [];
+        }
+    }
+
+    // Searchable dropdown: shows only live-market states initially; typing searches all states (live + not live)
+    const stateAc = bindAutocompleteList({
+        inputEl: stateInput,
+        listEl: stateSuggestions,
+        iconClass: "fa-location-dot",
+        iconColor: "var(--fresh)",
+        limit: 20,
+        filterItems: false,
+        getItems: async (showStatusItem, rawQuery) => {
+            const crop = cropSelect.value;
+            if (!liveStatesByCrop[crop]) {
+                showStatusItem("Loading live market states…");
+            }
+            const [liveStates, allStates] = await Promise.all([
+                loadLiveStatesForCrop(crop),
+                getStatesList().catch(() => [])
+            ]);
+            const liveSet = new Set(liveStates.map(s => s.toLowerCase()));
+            const query = (rawQuery || "").trim().toLowerCase();
+
+            // When not searching, display ONLY states that have live market prices
+            if (!query) {
+                if (!liveStates.length) {
+                    showStatusItem(`No live market states for ${capitalizeFirstLetter(crop)} — type to search any state`);
+                    return null;
+                }
+                return liveStates.map(st => ({
+                    value: st,
+                    label: st,
+                    badgeHtml: `<span class="badge b-live">Live</span>`
+                }));
+            }
+
+            // When typing a search query, search across ALL states (live first, then not-live reference states)
+            const seen = new Set();
+            const combined = [];
+            [...liveStates, ...allStates].forEach(st => {
+                const key = st.toLowerCase();
+                if (!seen.has(key) && key.includes(query)) {
+                    seen.add(key);
+                    const hasLive = liveSet.has(key);
+                    combined.push({
+                        value: st,
+                        label: st,
+                        badgeHtml: hasLive
+                            ? `<span class="badge b-live">Live</span>`
+                            : `<span class="badge b-ref">Not live</span>`
+                    });
+                }
+            });
+
+            if (!combined.length) {
+                showStatusItem("No matching states found");
+                return null;
+            }
+            return combined;
+        },
+        onSelect: val => {
+            if (stateInput) stateInput.value = val;
+        }
+    });
+
+    if (stateToggleBtn) {
+        stateToggleBtn.addEventListener("mousedown", event => event.preventDefault());
+        stateToggleBtn.addEventListener("click", () => {
+            if (!stateSuggestions.hidden) {
+                stateAc.hide();
+            } else {
+                stateAc.open("");
+                stateInput?.focus();
+            }
+        });
+    }
+
+    // Syncs Yield/Cost placeholders and preloads live-market states whenever selected crop changes
+    async function handleCropChange() {
+        const crop = cropSelect.value;
+        const [cropDetails] = await Promise.all([
+            fetchApi("/crops/" + crop),
+            loadLiveStatesForCrop(crop)
+        ]);
+        yieldInput.placeholder = cropDetails.yield_q_ha;
+        costInput.placeholder = cropDetails.cost_ha;
+    }
+
+    cropSelect.onchange = handleCropChange;
+    await handleCropChange();
+
+    // Fetches average live market price for crop/state and displays Current Market Price above Estimated Profit
     formElement.onsubmit = function (event) {
         event.preventDefault();
+        stateAc.hide();
         const submitButton = getElement("#go");
 
         executeWithLoadingState(submitButton, async function () {
-            const cropName = cropSelect.value;
-            const stateValue = stateSelect.value;
-            const queryUrl = `/market/${cropName}` + (stateValue ? `?state=${encodeURIComponent(stateValue)}` : "");
-            const marketData = await fetchApi(queryUrl);
-            const isLive = marketData.type === "live";
+            const areaValue = parseFloat(areaInput.value);
+            if (!(areaValue > 0)) {
+                throw new Error("Area must be greater than 0 hectares.");
+            }
 
-            let html = `
+            const typedState = (stateInput?.value || "").trim();
+            let selectedState = null;
+            if (typedState) {
+                const [allStates, liveStates] = await Promise.all([
+                    getStatesList().catch(() => []),
+                    loadLiveStatesForCrop(cropSelect.value)
+                ]);
+                const candidates = [...liveStates, ...allStates];
+                selectedState = candidates.find(s => s.toLowerCase() === typedState.toLowerCase()) || null;
+                if (!selectedState) {
+                    throw new Error("Choose a State / UT from the suggestions.");
+                }
+                if (stateInput) stateInput.value = selectedState;
+            }
+
+            const payload = {
+                crop: cropSelect.value,
+                area_ha: areaValue,
+                state: selectedState
+            };
+
+            [
+                ["yield_q_ha", yieldInput],
+                ["cost_per_ha", costInput]
+            ].forEach(([key, input]) => {
+                const parsed = parseFloat(input.value);
+                if (!isNaN(parsed)) payload[key] = parsed;
+            });
+
+            const result = await fetchApi("/profit", payload);
+            const scenarios = result.scenarios;
+            const marketData = result.market || {};
+            const isLive = marketData.type === "live";
+            const locationLabel = selectedState || "";
+            const hasLiveRecords = isLive && Array.isArray(marketData.records) && marketData.records.length > 0;
+
+            // 1. Current Market Price block (average across all prices in selected state, shown first)
+            const marketHtml = `
                 <div class="panel">
                     <div class="inl" style="justify-content:space-between">
-                        ${renderBadge(isLive ? "live" : "ref", isLive ? "LIVE MANDI PRICES" : "REFERENCE PRICE (not live)")}
-                        <span class="note">
-                            Retrieved: ${marketData.retrieved_on}
-                            ${marketData.latest_market_date ? " · Latest: " + marketData.latest_market_date : ""}
-                            ${marketData.cached ? " · Cached (6h)" : ""}
-                        </span>
+                        <h3 style="margin:0"><i class="fa-solid fa-chart-line"></i> Current Market Price — ${escapeHtml(capitalizeFirstLetter(result.crop))}${locationLabel ? ` (${escapeHtml(locationLabel)})` : ""}</h3>
+                        ${renderBadge(isLive ? "live" : "ref", isLive ? "LIVE STATE AVERAGE" : "REFERENCE PRICE (not live)")}
                     </div>
-                    <p style="margin-top:8px">${marketData.message}</p>
+                    <div class="kv">
+                        <div><b>${formatRupees(result.price_per_q)} / q</b><span>Average Market Price (${escapeHtml(result.price_source)})</span></div>
+                        ${hasLiveRecords ? `<div><b>${marketData.records.length}</b><span>Mandi prices averaged</span></div>` : ""}
+                    </div>
+                    <p class="note" style="margin-top:0">
+                        ${escapeHtml(marketData.message || "")}
+                        ${marketData.retrieved_on ? ` · Retrieved: ${escapeHtml(marketData.retrieved_on)}` : ""}
+                        ${marketData.latest_market_date ? ` · Latest: ${escapeHtml(marketData.latest_market_date)}` : ""}
+                    </p>
+                    ${hasLiveRecords ? `
+                        <div class="chart-box" style="margin-top:12px"><canvas id="c-mk"></canvas></div>
+                        <div class="tw" style="margin-top:14px">
+                            <table>
+                                <tr><th>State</th><th>District</th><th>Market (Mandi)</th><th>Arrival Date</th><th>Min</th><th>Max</th><th>Modal Price</th></tr>
+                                ${marketData.records.map(rec => `
+                                    <tr>
+                                        <td>${escapeHtml(rec.state || "–")}</td>
+                                        <td>${escapeHtml(rec.district || "–")}</td>
+                                        <td>${escapeHtml(rec.market || "–")}</td>
+                                        <td>${escapeHtml(rec.date || "–")}</td>
+                                        <td>₹${rec.min}</td>
+                                        <td>₹${rec.max}</td>
+                                        <td><b>₹${rec.modal}</b></td>
+                                    </tr>
+                                `).join("")}
+                            </table>
+                            <div class="note">All prices in ₹ per quintal. Source: Agmarknet via data.gov.in.</div>
+                        </div>
+                    ` : ""}
+                </div>
             `;
 
-            if (isLive && marketData.records && marketData.records.length > 0) {
-                html += `
-                        <div class="chart-box"><canvas id="c-mk"></canvas></div>
+            // 2. Estimated Profit block (shown directly below Current Market Price)
+            const typicalProfit = scenarios.typical?.profit ?? 0;
+            const profitColor = typicalProfit < 0 ? "#B3392F" : "#12623a";
+            const profitHtml = `
+                <div class="panel">
+                    <h3><i class="fa-solid fa-indian-rupee-sign"></i> Estimated Profit — ${escapeHtml(capitalizeFirstLetter(result.crop))} (${result.area_ha} ha)</h3>
+                    <div class="kv">
+                        <div><b style="color:${profitColor}">${formatRupees(typicalProfit)}</b><span>Estimated Net Profit (Typical)</span></div>
+                        <div><b>${formatRupees(scenarios.typical?.revenue ?? 0)}</b><span>Expected Revenue (Typical)</span></div>
+                        <div><b>${formatRupees(result.total_cost)}</b><span>Total Cultivation Cost</span></div>
+                        <div><b>${result.break_even_yield_q_ha} q/ha · ${formatRupees(result.break_even_price_per_q)}/q</b><span>Break-even Yield &amp; Price</span></div>
                     </div>
-                    <div class="panel tw">
+
+                    <div class="tw" style="margin-top:14px">
                         <table>
-                            <tr><th>State</th><th>Market (Mandi)</th><th>Arrival Date</th><th>Min</th><th>Max</th><th>Modal Price</th></tr>
-                            ${marketData.records.map(rec => `
+                            <tr><th>Scenario</th><th>Yield (q/ha)</th><th>Total Yield (q)</th><th>Revenue</th><th>Estimated Net Profit</th></tr>
+                            ${Object.entries(scenarios).map(([level, data]) => `
                                 <tr>
-                                    <td>${rec.state}</td>
-                                    <td>${rec.market}</td>
-                                    <td>${rec.date}</td>
-                                    <td>₹${rec.min}</td>
-                                    <td>₹${rec.max}</td>
-                                    <td><b>₹${rec.modal}</b></td>
+                                    <td>${capitalizeFirstLetter(level)}</td>
+                                    <td>${data.yield_q_ha}</td>
+                                    <td>${data.total_yield_q}</td>
+                                    <td>${formatRupees(data.revenue)}</td>
+                                    <td><b style="color:${data.profit < 0 ? '#B3392F' : '#12623a'}">${formatRupees(data.profit)}</b></td>
                                 </tr>
                             `).join("")}
                         </table>
-                        <div class="note">All prices in ₹ per quintal. Source: Agmarknet via data.gov.in.</div>
                     </div>
-                `;
 
-                getElement("#result").innerHTML = html;
+                    <div class="chart-box" style="height:240px;margin-top:14px">
+                        <canvas id="c-pf"></canvas>
+                    </div>
+                    <div class="note">${escapeHtml(result.note)}</div>
+                </div>
+            `;
 
+            getElement("#result").innerHTML = marketHtml + profitHtml;
+
+            if (hasLiveRecords) {
                 const sampleRecords = marketData.records.slice(0, 15);
                 renderChart("c-mk", {
                     type: "bar",
@@ -1214,104 +1417,7 @@ pageControllers.market = async function () {
                     },
                     options: { scales: { y: { title: { display: true, text: "₹ / quintal" } } } }
                 });
-            } else {
-                html += `
-                    <div class="kv">
-                        <div><b>${formatRupees(marketData.reference_price)}</b><span>Reference Price per Quintal</span></div>
-                    </div>
-                    <div class="note">No live mandi records returned for this commodity/state. Showing indicative MSP / baseline reference rates.</div>
-                </div>`;
-                getElement("#result").innerHTML = html;
             }
-        });
-    };
-};
-
-// ----------------------------------------------------------------------------
-// 4.7 Profit & Yield Estimator
-// ----------------------------------------------------------------------------
-pageControllers.profit = async function () {
-    const cropSelect = getElement("#crop");
-    const stateSelect = getElement("#state");
-    const areaInput = getElement("#area");
-    const priceInput = getElement("#price");
-    const yieldInput = getElement("#yld");
-    const costInput = getElement("#cost");
-    const durationInput = getElement("#dur");
-    const formElement = getElement("#form");
-
-    await Promise.all([
-        populateCropDropdown(cropSelect, false),
-        populateStateDropdown(stateSelect)
-    ]);
-
-    // Syncs placeholder hints with reference values whenever selected crop changes
-    async function updatePlaceholders() {
-        const cropDetails = await fetchApi("/crops/" + cropSelect.value);
-        priceInput.placeholder = cropDetails.ref_price;
-        yieldInput.placeholder = cropDetails.yield_q_ha;
-        costInput.placeholder = cropDetails.cost_ha;
-        durationInput.placeholder = cropDetails.duration_days;
-    }
-
-    cropSelect.onchange = updatePlaceholders;
-    await updatePlaceholders();
-
-    // Computes break-even points and low/typical/high profit scenarios via /profit
-    formElement.onsubmit = function (event) {
-        event.preventDefault();
-        const submitButton = getElement("#go");
-
-        executeWithLoadingState(submitButton, async function () {
-            const payload = {
-                crop: cropSelect.value,
-                area_ha: parseFloat(areaInput.value),
-                state: stateSelect.value || null
-            };
-
-            [
-                ["price_per_q", priceInput, parseFloat],
-                ["yield_q_ha", yieldInput, parseFloat],
-                ["cost_per_ha", costInput, parseFloat],
-                ["duration_days", durationInput, val => parseInt(val, 10)]
-            ].forEach(([key, input, parser]) => {
-                const parsed = parser(input.value);
-                if (!isNaN(parsed)) payload[key] = parsed;
-            });
-
-            const result = await fetchApi("/profit", payload);
-            const scenarios = result.scenarios;
-
-            getElement("#result").innerHTML = `
-                <div class="kv">
-                    <div><b>${formatRupees(result.price_per_q)}</b><span>Price/q (${result.price_source})</span></div>
-                    <div><b>${formatRupees(result.total_cost)}</b><span>Total Cultivation Cost</span></div>
-                    <div><b>${result.break_even_yield_q_ha} q/ha</b><span>Break-even Yield</span></div>
-                    <div><b>${formatRupees(result.break_even_price_per_q)}</b><span>Break-even Price/q</span></div>
-                </div>
-
-                <div class="panel tw">
-                    <table>
-                        <tr><th>Scenario</th><th>Yield (q/ha)</th><th>Revenue</th><th>Net Profit</th><th>Profit / Month</th></tr>
-                        ${Object.entries(scenarios).map(([level, data]) => `
-                            <tr>
-                                <td>${capitalizeFirstLetter(level)}</td>
-                                <td>${data.yield_q_ha}</td>
-                                <td>${formatRupees(data.revenue)}</td>
-                                <td><b style="color:${data.profit < 0 ? '#B3392F' : '#12623a'}">${formatRupees(data.profit)}</b></td>
-                                <td>${formatRupees(data.profit_per_month)}</td>
-                            </tr>
-                        `).join("")}
-                    </table>
-                </div>
-
-                <div class="panel">
-                    <div class="chart-box" style="height:240px">
-                        <canvas id="c-pf"></canvas>
-                    </div>
-                    <div class="note">${result.note} Crop duration: ${result.duration_days} days.</div>
-                </div>
-            `;
 
             renderChart("c-pf", {
                 type: "bar",
@@ -1324,6 +1430,8 @@ pageControllers.profit = async function () {
                 },
                 options: { scales: { y: { title: { display: true, text: "Indian Rupees (₹)" } } } }
             });
+
+            getElement("#result").scrollIntoView({ behavior: "smooth", block: "start" });
         });
     };
 };

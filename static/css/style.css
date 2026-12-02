@@ -596,6 +596,39 @@ input.bad {
     cursor: pointer;
     font-size: 0.92rem;
     color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ac-input-wrap {
+    position: relative;
+}
+
+.ac-input-wrap input {
+    padding-right: 38px;
+}
+
+.ac-toggle {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: transparent;
+    border: 0;
+    color: var(--muted);
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+}
+
+.ac-toggle:hover {
+    background: var(--lime);
+    color: var(--forest);
 }
 
 .ac-item:hover,

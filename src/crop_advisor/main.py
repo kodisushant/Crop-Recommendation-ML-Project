@@ -98,6 +98,7 @@ class Profit(BaseModel):
     cost_per_ha: Optional[float] = Field(None, ge=0)
     duration_days: Optional[int] = Field(None, gt=0, le=1500)
     state: Optional[str] = None
+    district: Optional[str] = None
 
 class Rotation(BaseModel):
     previous_crop: str
@@ -129,7 +130,6 @@ PAGES = {
     "recommendation": "recommendation",
     "ideal-conditions": "ideal_conditions",
     "land-check": "land_check",
-    "market": "market",
     "profit": "profit",
     "rotation": "rotation",
     "model-performance": "model_performance",
@@ -923,31 +923,58 @@ def ref_row(crop):
     return {"crop": crop, "price_unit": "Rs/quintal", "reference_price": C.CROPS[crop]["ref_price"]}
 
 @app.get("/market/{crop}", tags=["Market"])
-def market(crop: str, state: Optional[str] = None):
-    crop = need_crop(crop); key = (crop, state or "")
+def market(crop: str, state: Optional[str] = None, district: Optional[str] = None):
+    crop = need_crop(crop); key = (crop, state or "", district or "")
     hit = _mcache.get(key)
-    if hit and time.time() - hit["t"] < 6 * 3600:
+    ttl = 6 * 3600 if hit and hit["data"].get("type") == "live" else 120
+    if hit and time.time() - hit["t"] < ttl:
         return {**hit["data"], "cached": True}
-    data = {"crop": crop, "state": state, "type": "reference", "records": [], **ref_row(crop),
+    data = {"crop": crop, "state": state, "district": district, "type": "reference", "records": [], **ref_row(crop),
             "message": "Reference price (MSP / indicative) - NOT live market data.",
             "retrieved_on": time.strftime("%Y-%m-%d")}
+    api_failed = False
     if API_KEY:
         try:
-            params = {"api-key": API_KEY, "format": "json", "limit": 50, "filters[commodity]": C.AGMARK[crop]}
-            if state: params["filters[state]"] = state
-            r = requests.get(f"https://api.data.gov.in/resource/{RESOURCE}", headers=REQ_HEADERS, params=params, timeout=15)
-            r.raise_for_status()
-            recs = [{"state": x.get("state"), "market": x.get("market"), "date": x.get("arrival_date"),
-                     "min": float(x["min_price"]), "max": float(x["max_price"]), "modal": float(x["modal_price"])}
-                    for x in r.json().get("records", []) if x.get("modal_price") not in (None, "", "NA")]
+            def _fetch_records(st: Optional[str], dist: Optional[str]):
+                params = {"api-key": API_KEY, "format": "json", "limit": 1000, "filters[commodity]": C.AGMARK[crop]}
+                if st: params["filters[state]"] = st
+                if dist: params["filters[district]"] = dist
+                resp = requests.get(f"https://api.data.gov.in/resource/{RESOURCE}", headers=REQ_HEADERS, params=params, timeout=15)
+                resp.raise_for_status()
+                return [{"state": x.get("state"), "district": x.get("district"), "market": x.get("market"),
+                         "date": x.get("arrival_date"),
+                         "min": float(x["min_price"]), "max": float(x["max_price"]), "modal": float(x["modal_price"])}
+                        for x in resp.json().get("records", []) if x.get("modal_price") not in (None, "", "NA")]
+
+            recs = _fetch_records(state, district)
+            scope = "district"
+            if not recs and district and state:
+                recs = _fetch_records(state, None)
+                scope = "state"
+            if not recs and state:
+                st_key = normalized_place_name(state)
+                national_recs = _fetch_records(None, None)
+                recs = [x for x in national_recs if normalized_place_name(x.get("state") or "") == st_key]
+                if recs:
+                    scope = "state"
             if recs:
-                data.update(type="live", records=recs, message="Live mandi prices (Agmarknet via data.gov.in), Rs/quintal.",
+                avg_modal = round(float(np.mean([x["modal"] for x in recs])), 2)
+                msg = (f"Live mandi prices for {district}, {state} (Agmarknet via data.gov.in), Rs/quintal."
+                       if district and scope == "district" else
+                       f"Average live mandi price across {len(recs)} records in {state} (Agmarknet via data.gov.in), Rs/quintal."
+                       if state else
+                       f"Average live mandi price across {len(recs)} records (Agmarknet via data.gov.in), Rs/quintal.")
+                data.update(type="live", records=recs, average_modal_price=avg_modal, message=msg,
                             latest_market_date=max(x["date"] for x in recs if x["date"]))
-            else: data["message"] += " (No live records found for this crop/state.)"
+            else:
+                data["message"] += " (No live records found for this crop/location.)"
         except Exception as e:
+            api_failed = True
             log.warning("market API failed: %s", e); data["message"] += " (Live API unavailable.)"
-    elif not API_KEY: data["message"] += " (Set DATA_GOV_API_KEY to enable live prices.)"
-    _mcache[key] = {"t": time.time(), "data": data}
+    elif not API_KEY:
+        data["message"] += " (Set DATA_GOV_API_KEY to enable live prices.)"
+    if not api_failed:
+        _mcache[key] = {"t": time.time(), "data": data}
     return {**data, "cached": False}
 
 
@@ -955,11 +982,16 @@ def market(crop: str, state: Optional[str] = None):
 @app.post("/profit", tags=["Profit"])
 def profit(r: Profit):
     crop = need_crop(r.crop); d = C.CROPS[crop]
+    m = market(crop, r.state, r.district)
     price = r.price_per_q; src = "user"
     if price is None:
-        m = market(crop, r.state); src = m["type"]
-        price = float(np.mean([x["modal"] for x in m["records"]])) if m["type"] == "live" else d["ref_price"]
-        src = "live market average" if m["type"] == "live" else "reference price"
+        if m["type"] == "live" and m["records"]:
+            price = float(np.mean([x["modal"] for x in m["records"]]))
+            n_recs = len(m["records"])
+            src = f"average of {n_recs} live market prices in {r.state}" if r.state else f"average of {n_recs} live market prices"
+        else:
+            price = d["ref_price"]
+            src = "reference price"
     y = r.yield_q_ha or d["yield_q_ha"]; cost = (r.cost_per_ha or d["cost_ha"]) * r.area_ha
     dur = r.duration_days or d["duration_days"]; months = dur / 30
     sc = {}
@@ -967,7 +999,8 @@ def profit(r: Profit):
         tot = y * f * r.area_ha; rev = tot * price
         sc[k] = {"yield_q_ha": round(y * f, 2), "total_yield_q": round(tot, 1), "revenue": round(rev), "profit": round(rev - cost),
                  "profit_per_month": round((rev - cost) / months)}
-    return {"crop": crop, "area_ha": r.area_ha, "price_per_q": round(price, 2), "price_source": src, "total_cost": round(cost),
+    return {"crop": crop, "area_ha": r.area_ha, "state": r.state, "district": r.district,
+            "price_per_q": round(price, 2), "price_source": src, "market": m, "total_cost": round(cost),
             "duration_days": dur, "scenarios": sc, "break_even_yield_q_ha": round(cost / price / r.area_ha, 2),
             "break_even_price_per_q": round(cost / (y * r.area_ha), 2),
             "note": "Estimates only, not guaranteed earnings. Perennial crops: cost/yield shown per year, establishment cost ignored."}
