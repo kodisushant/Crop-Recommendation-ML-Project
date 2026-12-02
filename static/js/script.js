@@ -14,83 +14,13 @@
  * expected by the trained ML model and agronomic calculators.
  */
 const FIELD_DEFINITIONS = {
-    N: {
-        label: "Nitrogen (N)",
-        unit: "dataset units",
-        min: 0,
-        max: 300,
-        defaultValue: 90,
-        icon: "fa-flask",
-        description: "Soil nitrogen content",
-        group: "Soil Nutrients",
-        step: 1
-    },
-    P: {
-        label: "Phosphorus (P)",
-        unit: "dataset units",
-        min: 0,
-        max: 300,
-        defaultValue: 42,
-        icon: "fa-flask",
-        description: "Soil phosphorus content",
-        group: "Soil Nutrients",
-        step: 1
-    },
-    K: {
-        label: "Potassium (K)",
-        unit: "dataset units",
-        min: 0,
-        max: 400,
-        defaultValue: 43,
-        icon: "fa-flask",
-        description: "Soil potassium content",
-        group: "Soil Nutrients",
-        step: 1
-    },
-    ph: {
-        label: "Soil pH",
-        unit: "0–14",
-        min: 0,
-        max: 14,
-        defaultValue: 6.5,
-        icon: "fa-droplet",
-        description: "Acidity (7 = neutral)",
-        group: "Soil Properties",
-        step: 0.1
-    },
-    temperature: {
-        label: "Temperature",
-        unit: "°C",
-        min: -5,
-        max: 55,
-        defaultValue: 20.9,
-        icon: "fa-temperature-half",
-        description: "Average temperature",
-        group: "Weather Conditions",
-        step: 0.1
-    },
-    humidity: {
-        label: "Humidity",
-        unit: "%",
-        min: 0,
-        max: 100,
-        defaultValue: 82,
-        icon: "fa-cloud",
-        description: "Relative humidity",
-        group: "Weather Conditions",
-        step: 0.1
-    },
-    rainfall: {
-        label: "Rainfall",
-        unit: "mm",
-        min: 0,
-        max: 1000,
-        defaultValue: 203,
-        icon: "fa-cloud-rain",
-        description: "Rainfall",
-        group: "Weather Conditions",
-        step: 0.1
-    }
+    N: { label: "Nitrogen (N)", unit: "dataset units", min: 0, max: 300, defaultValue: 90, step: 1 },
+    P: { label: "Phosphorus (P)", unit: "dataset units", min: 0, max: 300, defaultValue: 42, step: 1 },
+    K: { label: "Potassium (K)", unit: "dataset units", min: 0, max: 400, defaultValue: 43, step: 1 },
+    ph: { label: "Soil pH", unit: "0–14", min: 0, max: 14, defaultValue: 6.5, step: 0.1 },
+    temperature: { label: "Temperature", unit: "°C", min: -5, max: 55, defaultValue: 20.9, step: 0.1 },
+    humidity: { label: "Humidity", unit: "%", min: 0, max: 100, defaultValue: 82, step: 0.1 },
+    rainfall: { label: "Rainfall", unit: "mm", min: 0, max: 1000, defaultValue: 203, step: 0.1 }
 };
 
 /** Shared color palette for Chart.js bar and line charts */
@@ -141,12 +71,6 @@ function escapeHtml(text) {
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
-}
-window.escapeHtml = escapeHtml;
-
-/** Formats nullable numbers with a fallback dash. */
-function formatValue(value, fallback = "–") {
-    return value === null || value === undefined ? fallback : value;
 }
 
 /** Formats a number as Indian Rupees (e.g. "₹2,369"). */
@@ -318,21 +242,6 @@ async function populateCropDropdown(selectElement, includeBlankOption = false) {
     selectElement.innerHTML = (includeBlankOption ? `<option value="">Select crop…</option>` : "") + optionsHtml;
 }
 
-/** Populates a <select> dropdown with Indian States from /states. */
-async function populateStateDropdown(selectElement, blankLabel = "All India") {
-    if (!selectElement) return;
-    let statesList = [];
-
-    try {
-        statesList = await getStatesList();
-    } catch {
-        showToast("Could not load states list", "error");
-    }
-
-    const optionsHtml = statesList.map(stateName => `<option>${stateName}</option>`).join("");
-    selectElement.innerHTML = `<option value="">${blankLabel}</option>` + optionsHtml;
-}
-
 /** Validates numeric inputs for `featureKeys` against FIELD_DEFINITIONS and saves them. */
 function readFormFeatures(featureKeys, prefix = "f-") {
     const extractedValues = {};
@@ -381,7 +290,7 @@ function restoreFieldInputs(featureKeys, prefix = "f-") {
  * Handles input filtering, focus/click opening, mousedown selection, keyboard navigation, and outside clicks.
  */
 function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--fresh)", getItems, onSelect, limit = 10, filterItems = true }) {
-    if (!inputEl || !listEl) return { hide: () => {}, render: () => {}, open: () => {} };
+    if (!inputEl || !listEl) return { hide: () => { }, render: () => { }, open: () => { } };
     let activeIndex = -1;
 
     const hide = () => {
@@ -472,9 +381,14 @@ function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--f
 
 /**
  * Sets up paired State / UT and District autocomplete pickers for Recommendation and Land Suitability.
- * Returns helpers to hide suggestions, load districts, validate selection, and pre-fill values.
+ * Returns helpers to hide suggestions, validate selection, and pre-fill values.
  */
-function setupLocationAutocomplete({ stateInput, stateSuggestions, districtInput, districtSuggestions }) {
+function setupLocationAutocomplete({
+    stateInput = getElement("#state"),
+    stateSuggestions = getElement("#state-suggestions"),
+    districtInput = getElement("#district"),
+    districtSuggestions = getElement("#district-suggestions")
+} = {}) {
     let currentDistricts = [];
 
     // Fetches districts for the selected state from /districts
@@ -555,28 +469,18 @@ function setupLocationAutocomplete({ stateInput, stateSuggestions, districtInput
             stateAc.hide();
             districtAc.hide();
         },
-        loadDistricts,
         // Verifies typed state and district match valid backend entries
-        validateSelection: async ({ allowEmpty = false, requireDistrict = true } = {}) => {
-            const typedState = (stateInput?.value || "").trim();
-            const typedDistrict = (districtInput?.value || "").trim();
-
-            if (allowEmpty && !typedState && !typedDistrict) {
-                return { state: null, district: null };
-            }
-
+        validateSelection: async () => {
             const allStates = await getStatesList();
+            const typedState = (stateInput?.value || "").trim();
             const selectedState = allStates.find(s => s.toLowerCase() === typedState.toLowerCase());
             if (!selectedState) {
                 throw new Error("Choose a State / UT from the suggestions.");
             }
-            if (!typedDistrict && !requireDistrict) {
-                if (stateInput) stateInput.value = selectedState;
-                return { state: selectedState, district: null };
-            }
             if (!currentDistricts.length || stateInput?.value !== selectedState) {
                 await loadDistricts(selectedState);
             }
+            const typedDistrict = (districtInput?.value || "").trim();
             const selectedDistrict = currentDistricts.find(d => d.toLowerCase() === typedDistrict.toLowerCase());
             if (!selectedDistrict) {
                 throw new Error("Choose a complete District from the suggestions.");
@@ -622,21 +526,12 @@ pageControllers.dashboard = function () { };
 // 4.3 Crop Recommendation Page: Soil + location submit, charts, and inline What-If
 // ----------------------------------------------------------------------------
 pageControllers.recommendation = async function () {
-    const stateInput = getElement("#state");
-    const stateSuggestions = getElement("#state-suggestions");
-    const districtInput = getElement("#district");
-    const districtSuggestions = getElement("#district-suggestions");
     const fillExampleBtn = getElement("#fill-example");
     const formElement = getElement("#predict-form");
 
     // Restore previously entered soil inputs and initialize location pickers
     restoreFieldInputs(["N", "P", "K", "ph"]);
-    const locationPicker = setupLocationAutocomplete({
-        stateInput,
-        stateSuggestions,
-        districtInput,
-        districtSuggestions
-    });
+    const locationPicker = setupLocationAutocomplete();
 
     // "Use example" button: loads sample Rice soil values and Hyderabad, Telangana
     if (fillExampleBtn) {
@@ -998,20 +893,11 @@ pageControllers.land_check = async function () {
     const cropSelect = getElement("#crop");
     const areaInput = getElement("#area");
     const formElement = getElement("#form");
-    const stateInput = getElement("#state");
-    const stateSuggestions = getElement("#state-suggestions");
-    const districtInput = getElement("#district");
-    const districtSuggestions = getElement("#district-suggestions");
 
     await populateCropDropdown(cropSelect, false);
     restoreFieldInputs(["N", "P", "K", "ph"]);
 
-    const locationPicker = setupLocationAutocomplete({
-        stateInput,
-        stateSuggestions,
-        districtInput,
-        districtSuggestions
-    });
+    const locationPicker = setupLocationAutocomplete();
 
     formElement.onsubmit = function (event) {
         event.preventDefault();

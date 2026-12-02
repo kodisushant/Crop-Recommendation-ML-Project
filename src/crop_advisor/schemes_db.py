@@ -5,7 +5,6 @@ subsidies, crop insurance, and farmer support programs for every Indian state
 and recommended crop. Beginner-friendly and self-contained with SQLite.
 """
 
-import os
 import sqlite3
 from pathlib import Path
 from typing import List, Dict, Any

@@ -1,0 +1,53 @@
+{# Shared Jinja2 form & result macros for Crop Advisor templates #}
+
+{% macro num_field(id_suffix, label, unit, icon, min_val, max_val, step_val, default_val, hint_text, is_required=true) %}
+<div>
+    <label for="f-{{ id_suffix }}">
+        <i class="fa-solid {{ icon }}"></i> {{ label }} <small>({{ unit }})</small>
+    </label>
+    <input type="number" id="f-{{ id_suffix }}" name="{{ id_suffix }}" min="{{ min_val }}" max="{{ max_val }}" step="{{ step_val }}" value="{{ default_val }}"{% if is_required %} required{% endif %}>
+    <div class="hint">{{ hint_text }}</div>
+    <div class="err" id="e-f-{{ id_suffix }}"></div>
+</div>
+{% endmacro %}
+
+{% macro soil_npk_fields(is_required=true) %}
+{{ num_field("N", "Nitrogen (N)", "dataset units", "fa-flask", 0, 300, 1, 90, "Soil nitrogen content · 0–300", is_required) }}
+{{ num_field("P", "Phosphorus (P)", "dataset units", "fa-flask", 0, 300, 1, 42, "Soil phosphorus content · 0–300", is_required) }}
+{{ num_field("K", "Potassium (K)", "dataset units", "fa-flask", 0, 400, 1, 43, "Soil potassium content · 0–400", is_required) }}
+{% endmacro %}
+
+{% macro soil_ph_field(hint_text="Acidity (7 = neutral) · 0–14", is_required=true) %}
+{{ num_field("ph", "Soil pH", "0–14", "fa-droplet", 0, 14, 0.1, 6.5, hint_text, is_required) }}
+{% endmacro %}
+
+{% macro location_fields(hint_text) %}
+<div class="panel">
+    <h3><i class="fa-solid fa-location-dot"></i> Location &amp; Current Weather</h3>
+    <div class="city-ac" style="width:100%;max-width:none;margin-bottom:14px">
+        <label for="state">State / UT</label>
+        <input type="text" id="state" name="state" autocomplete="off"
+            placeholder="Type or click to search State (e.g. Telangana, Maharashtra)" role="combobox"
+            aria-autocomplete="list" aria-controls="state-suggestions" aria-expanded="false" required>
+        <ul id="state-suggestions" class="ac-list" role="listbox" aria-label="State suggestions" hidden></ul>
+    </div>
+    <div class="city-ac" style="width:100%;max-width:none">
+        <label for="district">District</label>
+        <input type="text" id="district" name="district" autocomplete="off"
+            placeholder="Type or click to search District (e.g. Hyderabad, Warangal)" role="combobox"
+            aria-autocomplete="list" aria-controls="district-suggestions" aria-expanded="false" required>
+        <ul id="district-suggestions" class="ac-list" role="listbox" aria-label="District suggestions" hidden></ul>
+    </div>
+    <div class="hint">{{ hint_text }}</div>
+</div>
+{% endmacro %}
+
+{% macro empty_result(container_id="result") %}
+<div id="{{ container_id }}">
+    <div class="panel">
+        <div class="empty">
+            <i class="fa-solid fa-seedling"></i>Your results will appear here.
+        </div>
+    </div>
+</div>
+{% endmacro %}

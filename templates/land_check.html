@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import soil_npk_fields, soil_ph_field, location_fields, empty_result %}
 
 {% block title %}Land Suitability Checker{% endblock %}
 
@@ -26,49 +27,12 @@
                     </select>
                 </div>
 
-                <!-- Soil Nutrients & Properties -->
+                <!-- Soil Nutrients, Properties & Area -->
                 <div class="panel">
                     <h3><i class="fa-solid fa-seedling"></i> Soil Nutrients &amp; Properties</h3>
                     <div class="fg">
-                        <!-- Nitrogen -->
-                        <div>
-                            <label for="f-N">
-                                <i class="fa-solid fa-flask"></i> Nitrogen (N) <small>(dataset units)</small>
-                            </label>
-                            <input type="number" id="f-N" name="N" min="0" max="300" step="1" value="90" required>
-                            <div class="hint">Soil nitrogen content · 0–300</div>
-                            <div class="err" id="e-f-N"></div>
-                        </div>
-
-                        <!-- Phosphorus -->
-                        <div>
-                            <label for="f-P">
-                                <i class="fa-solid fa-flask"></i> Phosphorus (P) <small>(dataset units)</small>
-                            </label>
-                            <input type="number" id="f-P" name="P" min="0" max="300" step="1" value="42" required>
-                            <div class="hint">Soil phosphorus content · 0–300</div>
-                            <div class="err" id="e-f-P"></div>
-                        </div>
-
-                        <!-- Potassium -->
-                        <div>
-                            <label for="f-K">
-                                <i class="fa-solid fa-flask"></i> Potassium (K) <small>(dataset units)</small>
-                            </label>
-                            <input type="number" id="f-K" name="K" min="0" max="400" step="1" value="43" required>
-                            <div class="hint">Soil potassium content · 0–400</div>
-                            <div class="err" id="e-f-K"></div>
-                        </div>
-
-                        <!-- Soil pH -->
-                        <div>
-                            <label for="f-ph">
-                                <i class="fa-solid fa-droplet"></i> Soil pH <small>(0–14)</small>
-                            </label>
-                            <input type="number" id="f-ph" name="ph" min="0" max="14" step="0.1" value="6.5" required>
-                            <div class="hint">Acidity (7 = neutral) · 0–14</div>
-                            <div class="err" id="e-f-ph"></div>
-                        </div>
+                        {{ soil_npk_fields() }}
+                        {{ soil_ph_field() }}
 
                         <!-- Farm Area -->
                         <div>
@@ -82,25 +46,7 @@
                 </div>
 
                 <!-- Location & Current Weather -->
-                <div class="panel">
-                    <h3><i class="fa-solid fa-location-dot"></i> Location &amp; Current Weather</h3>
-
-                    <!-- State Input with Auto Suggestion -->
-                    <div class="city-ac" style="width:100%;max-width:none;margin-bottom:14px">
-                        <label for="state">State / UT</label>
-                        <input type="text" id="state" name="state" autocomplete="off" placeholder="Type or click to search State (e.g. Telangana, Maharashtra)" role="combobox" aria-autocomplete="list" aria-controls="state-suggestions" aria-expanded="false" required>
-                        <ul id="state-suggestions" class="ac-list" role="listbox" aria-label="State suggestions" hidden></ul>
-                    </div>
-
-                    <!-- District Input with Auto Suggestion -->
-                    <div class="city-ac" style="width:100%;max-width:none">
-                        <label for="district">District</label>
-                        <input type="text" id="district" name="district" autocomplete="off" placeholder="Type or click to search District (e.g. Hyderabad, Warangal)" role="combobox" aria-autocomplete="list" aria-controls="district-suggestions" aria-expanded="false" required>
-                        <ul id="district-suggestions" class="ac-list" role="listbox" aria-label="District suggestions" hidden></ul>
-                    </div>
-
-                    <div class="hint">Type or click to see auto suggestions for State and District. Temperature, humidity, and rainfall are retrieved automatically when you check suitability.</div>
-                </div>
+                {{ location_fields("Type or click to see auto suggestions for State and District. Temperature, humidity, and rainfall are retrieved automatically when you check suitability.") }}
 
                 <!-- Submit Button -->
                 <button class="btn" id="go" type="submit">
@@ -110,13 +56,7 @@
             </form>
 
             <!-- Results Section -->
-            <div id="result">
-                <div class="panel">
-                    <div class="empty">
-                        <i class="fa-solid fa-seedling"></i>Your results will appear here.
-                    </div>
-                </div>
-            </div>
+            {{ empty_result() }}
         </div>
     </div>
 </main>

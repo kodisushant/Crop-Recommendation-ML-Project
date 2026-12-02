@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional, Dict, Literal
 import re
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -336,6 +336,20 @@ def district_coordinates(location: DistrictLocation):
 
     raise HTTPException(422, "Could not locate that district. Please choose another district from the list.")
 
+def _get_json_with_retry(url: str, params: dict, timeout: int, raise_on_error: bool = True):
+    """Fetch JSON from an HTTP GET endpoint with one retry on transient request errors."""
+    for attempt in range(2):
+        try:
+            resp = requests.get(url, params=params, timeout=timeout)
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException:
+            if attempt == 0:
+                time.sleep(0.5)
+            elif raise_on_error:
+                raise
+    return None
+
 def current_weather(latitude: float, longitude: float):
     """Fetch current weather and a 365-day precipitation total for a district."""
     key = (round(latitude, 3), round(longitude, 3))
@@ -343,45 +357,27 @@ def current_weather(latitude: float, longitude: float):
     if hit and time.time() - hit["t"] < 15 * 60:
         return hit["data"]
     try:
-        # Retry up to 2 times for transient network resets
-        current = None
-        for attempt in range(2):
-            try:
-                response = requests.get(
-                    "https://api.open-meteo.com/v1/forecast",
-                    params={"latitude": latitude, "longitude": longitude,
-                            "current": "temperature_2m,relative_humidity_2m,precipitation", "timezone": "auto"},
-                    timeout=10,
-                )
-                response.raise_for_status()
-                current = response.json()["current"]
-                break
-            except requests.RequestException:
-                if attempt == 0:
-                    time.sleep(0.5)
-                else:
-                    raise
+        current = _get_json_with_retry(
+            "https://api.open-meteo.com/v1/forecast",
+            {"latitude": latitude, "longitude": longitude,
+             "current": "temperature_2m,relative_humidity_2m,precipitation", "timezone": "auto"},
+            timeout=10,
+            raise_on_error=True,
+        )["current"]
 
         end_date = date.today() - timedelta(days=1)
         start_date = end_date - timedelta(days=RAINFALL_PERIOD_DAYS - 1)
-        annual_rainfall = 1200.0
-        for attempt in range(2):
-            try:
-                rainfall_response = requests.get(
-                    "https://archive-api.open-meteo.com/v1/archive",
-                    params={"latitude": latitude, "longitude": longitude, "daily": "precipitation_sum",
-                            "start_date": start_date.isoformat(), "end_date": end_date.isoformat(), "timezone": "auto"},
-                    timeout=20,
-                )
-                rainfall_response.raise_for_status()
-                daily_rainfall = rainfall_response.json()["daily"]["precipitation_sum"]
-                annual_rainfall = round(sum(float(value or 0) for value in daily_rainfall), 1)
-                break
-            except requests.RequestException:
-                if attempt == 0:
-                    time.sleep(0.5)
-                else:
-                    break
+        archive = _get_json_with_retry(
+            "https://archive-api.open-meteo.com/v1/archive",
+            {"latitude": latitude, "longitude": longitude, "daily": "precipitation_sum",
+             "start_date": start_date.isoformat(), "end_date": end_date.isoformat(), "timezone": "auto"},
+            timeout=20,
+            raise_on_error=False,
+        )
+        annual_rainfall = (
+            round(sum(float(value or 0) for value in archive["daily"]["precipitation_sum"]), 1)
+            if archive else 1200.0
+        )
 
         # Agricultural seasons in India (Kharif, Rabi, Zaid) span 4 months (~120 days).
         # Seasonal rainfall is 1/3 of annual rainfall.

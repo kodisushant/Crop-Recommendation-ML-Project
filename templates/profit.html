@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import empty_result %}
 
 {% block title %}Profit Estimation{% endblock %}
 
@@ -68,13 +69,7 @@
             </form>
 
             <!-- Results Section -->
-            <div id="result">
-                <div class="panel">
-                    <div class="empty">
-                        <i class="fa-solid fa-seedling"></i>Your results will appear here.
-                    </div>
-                </div>
-            </div>
+            {{ empty_result() }}
         </div>
     </div>
 </main>
