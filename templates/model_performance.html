@@ -51,11 +51,11 @@
         <div class="grid g2 imgs">
             <div class="panel">
                 <h3>Model Comparison Plot</h3>
-                <div class="chart-box"><canvas id="c-comparison"></canvas></div>
+                <img src="/plots/model_comparison.png" alt="Cross-validation and test accuracy for all models">
             </div>
             <div class="panel">
                 <h3>Confusion Matrix</h3>
-                <div class="tw" id="confusion-table"></div>
+                <img src="/plots/confusion_matrix.png" alt="Confusion matrix for the selected crop recommendation model">
             </div>
         </div>
 
@@ -77,4 +77,63 @@
         </div>
     </div>
 </main>
+<script>
+    document.addEventListener("DOMContentLoaded", async () => {
+        try {
+            const [metrics, classwiseMetrics, robustnessData, decisionRules] = await Promise.all([
+                fetchApi("/metrics"),
+                fetchApi("/metrics/classwise"),
+                fetchApi("/metrics/robustness"),
+                fetchApi("/metrics/decision-rules")
+            ]);
+
+            getElement("#best").innerHTML = `
+                ${metrics.best_model}
+                <small>(selected among ${metrics.tied_models.join(", ")} – tied within ±${metrics.tie_tolerance} CV accuracy)</small>
+            `;
+
+            getElement("#cmp").innerHTML = `
+                <thead>${renderTableRow([
+                    "Model", "5-Fold CV Accuracy", "Test Accuracy", "Precision", "Recall", "F1-Score", "Macro F1", "Top-3 Accuracy"
+                ], { header: true })}</thead>
+                <tbody>${metrics.comparison.map(model => renderTableRow([
+                    model.Model,
+                    `${(model["CV Accuracy"] * 100).toFixed(2)}% ± ${(model["CV Std"] * 100).toFixed(2)}%`,
+                    `${(model["Test Accuracy"] * 100).toFixed(2)}%`,
+                    model.Precision.toFixed(4), model.Recall.toFixed(4), model["F1-score"].toFixed(4), model["Macro F1"].toFixed(4),
+                    `${(model["Top-3 Accuracy"] * 100).toFixed(1)}%`
+                ], { style: model.Model === metrics.best_model ? "background:#eef6e8;font-weight:600" : "" })).join("")}</tbody>
+            `;
+
+            const cropClasses = Object.keys(classwiseMetrics).filter(
+                k => !["accuracy", "macro avg", "weighted avg"].includes(k)
+            );
+
+            renderBarChart("c-cw", cropClasses.map(capitalizeFirstLetter), [{
+                label: "F1-score",
+                data: cropClasses.map(crop => classwiseMetrics[crop]["f1-score"]),
+                backgroundColor: "#4C956C"
+            }], {
+                scales: { y: { min: 0.90, max: 1.01, title: { display: true, text: "F1-Score" } } },
+                plugins: { legend: { display: false } }
+            });
+
+            const features = Object.keys(robustnessData.single_feature);
+            const labels = features.map(key => FIELD_DEFINITIONS[key].label.replace(/ \(.*/, ""));
+            renderGroupedBars("c-rb", labels, features, [
+                ["Noise on Single Feature", key => robustnessData.single_feature[key] * 100, "#174D32"],
+                ["Feature Missing (Mean-Imputed)", key => robustnessData.missing_feature[key] * 100, "#B7791F"]
+            ], "% Predictions Changed");
+
+            getElement("#rb-all").textContent = Object.entries(robustnessData.all_features)
+                .map(([level, val]) => `${level} noise → ${(val * 100).toFixed(1)}% prediction change`)
+                .join(" · ");
+
+            getElement("#rules").textContent = decisionRules.rules;
+        } catch (error) {
+            console.error("Could not load model performance metrics", error);
+            showToast(error.message, "error");
+        }
+    });
+</script>
 {% endblock %}

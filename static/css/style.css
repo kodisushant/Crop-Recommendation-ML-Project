@@ -859,38 +859,6 @@ th {
     margin: 2px 4px 2px 0;
 }
 
-.rotation-card {
-    position: relative;
-    cursor: pointer;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.rotation-card:hover,
-.rotation-card.open {
-    border-color: var(--fresh);
-    box-shadow: 0 8px 20px rgba(23, 77, 50, 0.08);
-}
-
-.rotation-ideal-panel {
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid var(--line);
-}
-
-.rotation-ideal-panel h4 {
-    margin: 0 0 8px;
-    font-family: var(--fd);
-    color: var(--forest);
-    font-size: 1.02rem;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.rotation-ideal-panel h4 i {
-    color: var(--fresh);
-}
-
 .sponsor {
     border: 2px dashed var(--warn);
     border-radius: 12px;

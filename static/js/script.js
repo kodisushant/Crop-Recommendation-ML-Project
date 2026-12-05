@@ -1,70 +1,46 @@
-/**
- * Crop Advisor - Frontend Client Logic
- *
- * Modular, vanilla JavaScript architecture communicating with FastAPI endpoints
- * via fetch() and rendering charts via Chart.js.
- */
-
-// ============================================================================
-// 1. GLOBAL CONSTANTS & METADATA
-// ============================================================================
-
-/**
- * Validation limits, units, and defaults for the 7 soil and weather inputs
- * expected by the trained ML model and agronomic calculators.
- */
+// GLOBAL CONSTANTS & METADATA
 const FIELD_DEFINITIONS = {
-    N: { label: "Nitrogen (N)", unit: "dataset units", min: 0, max: 300, defaultValue: 90, step: 1 },
-    P: { label: "Phosphorus (P)", unit: "dataset units", min: 0, max: 300, defaultValue: 42, step: 1 },
-    K: { label: "Potassium (K)", unit: "dataset units", min: 0, max: 400, defaultValue: 43, step: 1 },
-    ph: { label: "Soil pH", unit: "0–14", min: 0, max: 14, defaultValue: 6.5, step: 0.1 },
-    temperature: { label: "Temperature", unit: "°C", min: -5, max: 55, defaultValue: 20.9, step: 0.1 },
-    humidity: { label: "Humidity", unit: "%", min: 0, max: 100, defaultValue: 82, step: 0.1 },
-    rainfall: { label: "Rainfall", unit: "mm", min: 0, max: 1000, defaultValue: 203, step: 0.1 }
+    N: { label: "Nitrogen (N)", min: 0, max: 300, defaultValue: 90 },
+    P: { label: "Phosphorus (P)", min: 0, max: 300, defaultValue: 42 },
+    K: { label: "Potassium (K)", min: 0, max: 400, defaultValue: 43 },
+    ph: { label: "Soil pH", min: 0, max: 14, defaultValue: 6.5 },
+    temperature: { label: "Temperature", min: -5, max: 55, defaultValue: 20.9 },
+    humidity: { label: "Humidity", min: 0, max: 100, defaultValue: 82 },
+    rainfall: { label: "Rainfall", min: 0, max: 1000, defaultValue: 203 }
 };
 
-/** Shared color palette for Chart.js bar and line charts */
 const CHART_COLORS = [
     "#174D32", "#4C956C", "#9BC53D", "#DCECCB",
     "#B7791F", "#5B8E7D", "#8A9A5B", "#C9A227"
 ];
 
-/** Nutrient row mapping used when rendering the Fertilizer Plan table */
 const FERTILIZER_ROWS = [
     { label: "Nitrogen (N)", soilKey: "N", doseKey: "N", needKey: "N" },
     { label: "Phosphorus (P₂O₅)", soilKey: "P", doseKey: "P2O5", needKey: "P2O5" },
     { label: "Potassium (K₂O)", soilKey: "K", doseKey: "K2O", needKey: "K2O" }
 ];
 
-/** Active Chart.js instances keyed by canvas ID so redraws destroy old charts */
+const SOIL_FIELDS = ["N", "P", "K", "ph"];
+const MODEL_FIELDS = Object.keys(FIELD_DEFINITIONS);
 const activeChartInstances = {};
 
-/** In-memory caches to avoid redundant /crops and /states network calls */
 let cachedCropsList = null;
 let cachedStatesList = null;
 
-
-// ============================================================================
-// 2. UTILITY & UI HELPER FUNCTIONS
-// ============================================================================
-
-/** Selects the first DOM element matching `selector` within `root`. */
+// UTILITY & UI HELPER FUNCTIONS
 function getElement(selector, root = document) {
     return root.querySelector(selector);
 }
 
-/** Selects all DOM elements matching `selector` within `root` as an Array. */
 function getAllElements(selector, root = document) {
     return Array.from(root.querySelectorAll(selector));
 }
 
-/** Capitalizes the first character of a string (e.g. "rice" -> "Rice"). */
 function capitalizeFirstLetter(str) {
     if (!str) return "";
     return str.charAt(0).toUpperCase() + str.slice(1);
 }
 
-/** Escapes HTML special characters to prevent XSS and broken markup. */
 function escapeHtml(text) {
     return String(text ?? "")
         .replace(/&/g, "&amp;")
@@ -73,13 +49,11 @@ function escapeHtml(text) {
         .replace(/"/g, "&quot;");
 }
 
-/** Formats a number as Indian Rupees (e.g. "₹2,369"). */
 function formatRupees(amount) {
     if (isNaN(amount) || amount === null) return "₹0";
     return "₹" + Math.round(amount).toLocaleString("en-IN");
 }
 
-/** Maps prediction verdicts/status codes to badge color keys ('ok', 'low', 'out'). */
 function getStatusBadgeClass(statusOrVerdict) {
     const code = String(statusOrVerdict || "").toUpperCase();
     if (["SUITABLE", "OK", "FAVOURABLE"].includes(code)) return "ok";
@@ -87,7 +61,6 @@ function getStatusBadgeClass(statusOrVerdict) {
     return "low";
 }
 
-/** Displays a temporary toast message in the bottom-right toast container. */
 function showToast(message, type = "ok") {
     const toastContainer = getElement("#toasts");
     if (!toastContainer) return;
@@ -101,10 +74,6 @@ function showToast(message, type = "ok") {
     setTimeout(() => toastElement.remove(), 4200);
 }
 
-/**
- * Calls a FastAPI endpoint (GET when requestBody is null, POST JSON otherwise)
- * and throws a readable Error message if the request fails.
- */
 async function fetchApi(url, requestBody = null, method = null) {
     let response;
     try {
@@ -135,32 +104,35 @@ async function fetchApi(url, requestBody = null, method = null) {
     return jsonResponse;
 }
 
-/** Renders or replaces a responsive Chart.js chart on the given canvas ID. */
 function renderChart(canvasId, chartConfig) {
     const canvasElement = document.getElementById(canvasId);
     if (!canvasElement) return;
 
-    if (activeChartInstances[canvasId]) {
-        activeChartInstances[canvasId].destroy();
-    }
-
-    chartConfig.options = Object.assign(
-        { responsive: true, maintainAspectRatio: false },
-        chartConfig.options || {}
-    );
+    activeChartInstances[canvasId]?.destroy();
+    chartConfig.options = { responsive: true, maintainAspectRatio: false, ...chartConfig.options };
 
     activeChartInstances[canvasId] = new Chart(canvasElement, chartConfig);
 }
 
-/** Renders a styled error alert box HTML string. */
+function renderBarChart(id, labels, datasets, options) {
+    renderChart(id, { type: "bar", data: { labels, datasets }, options });
+}
+
+function renderGroupedBars(id, labels, values, series, yTitle, yLimits = {}) {
+    const datasets = series.map(([label, readValue, backgroundColor]) => ({
+        label,
+        backgroundColor,
+        data: values.map(readValue)
+    }));
+    renderBarChart(id, labels, datasets, {
+        scales: { y: { ...yLimits, title: { display: true, text: yTitle } } }
+    });
+}
+
 function renderErrorAlert(message, title = "Something went wrong:") {
     return `<div class="alert bad"><b>${escapeHtml(title)}</b> ${escapeHtml(message)}</div>`;
 }
 
-/**
- * Runs an async submit handler while managing button spinner/disabled state
- * and displaying any thrown error in toast + target container.
- */
 async function executeWithLoadingState(submitButton, asyncAction, errorContainerSelector = "#result") {
     if (!submitButton) {
         await asyncAction();
@@ -174,29 +146,59 @@ async function executeWithLoadingState(submitButton, asyncAction, errorContainer
         await asyncAction();
     } catch (error) {
         showToast(error.message, "error");
-        const resultContainer = errorContainerSelector ? getElement(errorContainerSelector) : null;
-        if (resultContainer) {
-            resultContainer.innerHTML = renderErrorAlert(error.message);
-        }
+        const result = errorContainerSelector && getElement(errorContainerSelector);
+        if (result) result.innerHTML = renderErrorAlert(error.message);
     } finally {
         submitButton.classList.remove("loading");
         submitButton.disabled = false;
     }
 }
 
-/** Renders a styled status badge span. */
-function renderBadge(status, text = null) {
-    const normalizedStatus = String(status).toLowerCase();
-    const displayText = text || String(status).replace("_", " ");
-    return `<span class="badge b-${normalizedStatus}">${displayText}</span>`;
+// Bind form submission to the shared loading and error handling.
+function bindSubmit(form, action, { beforeSubmit, errorTarget } = {}) {
+    if (!form) return;
+    form.onsubmit = event => {
+        event.preventDefault();
+        beforeSubmit?.();
+        executeWithLoadingState(getElement('button[type="submit"]', form), action, errorTarget);
+    };
 }
 
-/** Renders a centered empty/loading state block with a FontAwesome icon. */
+function createBadge(status, text) {
+    const badge = document.createElement("span");
+    badge.className = "badge b-" + String(status).toLowerCase();
+    badge.textContent = text || String(status).replace("_", " ");
+    return badge;
+}
+
+function renderBadge(status, text) {
+    return createBadge(status, text).outerHTML;
+}
+
+function boldText(text, style) {
+    const bold = document.createElement("b");
+    bold.textContent = text;
+    if (style) bold.setAttribute("style", style);
+    return bold;
+}
+
+// Plain values become text. A caller can also pass a badge or bold element.
+function renderTableRow(values, { header = false, style } = {}) {
+    const row = document.createElement("tr");
+    if (style) row.setAttribute("style", style);
+    for (const value of values) {
+        const cell = document.createElement(header ? "th" : "td");
+        if (value instanceof Node) cell.appendChild(value);
+        else cell.textContent = String(value);
+        row.appendChild(cell);
+    }
+    return row.outerHTML;
+}
+
 function renderEmptyPlaceholder(iconClass, messageText) {
     return `<div class="empty"><i class="fa-solid ${iconClass}"></i>${messageText}</div>`;
 }
 
-/** Reads previously saved form field values from localStorage ("ca_last"). */
 function getLastSavedFormValues() {
     try {
         return JSON.parse(localStorage.getItem("ca_last")) || {};
@@ -205,7 +207,6 @@ function getLastSavedFormValues() {
     }
 }
 
-/** Merges and saves latest form field values into localStorage ("ca_last"). */
 function saveFormValues(values) {
     try {
         localStorage.setItem("ca_last", JSON.stringify({ ...getLastSavedFormValues(), ...values }));
@@ -214,20 +215,12 @@ function saveFormValues(values) {
     }
 }
 
-
-// ============================================================================
-// 3. SHARED DATA LOADERS, FORM READERS & AUTOCOMPLETE
-// ============================================================================
-
-/** Fetches and caches the full crop catalog from /crops. */
+// SHARED DATA LOADERS, FORM READERS & AUTOCOMPLETE
 async function getCropsList() {
-    if (!cachedCropsList) {
-        cachedCropsList = await fetchApi("/crops");
-    }
+    if (!cachedCropsList) cachedCropsList = await fetchApi("/crops");
     return cachedCropsList;
 }
 
-/** Fetches and caches the Indian States/UTs list from /states. */
 async function getStatesList() {
     if (!cachedStatesList) {
         const response = await fetchApi("/states");
@@ -236,61 +229,43 @@ async function getStatesList() {
     return cachedStatesList;
 }
 
-/** Populates a <select> dropdown with crops from /crops. */
-async function populateCropDropdown(selectElement, includeBlankOption = false) {
-    if (!selectElement) return;
+async function populateCropDropdown(select) {
+    if (!select) return;
     const crops = await getCropsList();
-    const optionsHtml = crops.map(item => `<option value="${item.crop}">${capitalizeFirstLetter(item.crop)}</option>`).join("");
-    selectElement.innerHTML = (includeBlankOption ? `<option value="">Select crop…</option>` : "") + optionsHtml;
+    select.options.length = 0;
+    for (const { crop } of crops) select.add(new Option(capitalizeFirstLetter(crop), crop));
 }
 
-/** Validates numeric inputs for `featureKeys` against FIELD_DEFINITIONS and saves them. */
-function readFormFeatures(featureKeys, prefix = "f-") {
-    const extractedValues = {};
-    let hasValidationErrors = false;
+function readFormFeatures(keys) {
+    const values = {};
+    let invalid = false;
+    for (const key of keys) {
+        const input = getElement("#f-" + key);
+        if (!input) continue;
 
-    featureKeys.forEach(key => {
-        const inputElement = getElement("#" + prefix + key);
-        const errorElement = getElement("#e-" + prefix + key);
-        const definition = FIELD_DEFINITIONS[key];
-
-        if (!inputElement) return;
-
-        const numericValue = parseFloat(inputElement.value);
-        const isOutOfRange = isNaN(numericValue) || numericValue < definition.min || numericValue > definition.max;
-
-        inputElement.classList.toggle("bad", isOutOfRange);
-        if (errorElement) {
-            errorElement.textContent = isOutOfRange ? `Enter between ${definition.min} and ${definition.max}` : "";
-        }
-        if (isOutOfRange) hasValidationErrors = true;
-
-        extractedValues[key] = numericValue;
-    });
-
-    if (hasValidationErrors) {
-        throw new Error("Please correct the highlighted fields with valid ranges.");
+        const error = getElement("#e-f-" + key);
+        const value = parseFloat(input.value);
+        const min = Number(input.min);
+        const max = Number(input.max);
+        const outOfRange = isNaN(value) || value < min || value > max;
+        input.classList.toggle("bad", outOfRange);
+        if (error) error.textContent = outOfRange ? "Enter between " + min + " and " + max : "";
+        if (outOfRange) invalid = true;
+        values[key] = value;
     }
-
-    saveFormValues(extractedValues);
-    return extractedValues;
+    if (invalid) throw new Error("Please correct the highlighted fields with valid ranges.");
+    saveFormValues(values);
+    return values;
 }
 
-/** Restores saved numeric input values from localStorage into matching form fields. */
-function restoreFieldInputs(featureKeys, prefix = "f-") {
+function restoreFieldInputs(keys) {
     const saved = getLastSavedFormValues();
-    featureKeys.forEach(key => {
-        const inputElement = getElement("#" + prefix + key);
-        if (inputElement && saved[key] !== undefined) {
-            inputElement.value = saved[key];
-        }
-    });
+    for (const key of keys) {
+        const input = getElement("#f-" + key);
+        if (input && saved[key] !== undefined) input.value = saved[key];
+    }
 }
 
-/**
- * Shared accessible dropdown autocomplete binder for an input + <ul class="ac-list">.
- * Handles input filtering, focus/click opening, mousedown selection, keyboard navigation, and outside clicks.
- */
 function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--fresh)", getItems, onSelect, limit = 10, filterItems = true }) {
     if (!inputEl || !listEl) return { hide: () => { }, render: () => { }, open: () => { } };
     let activeIndex = -1;
@@ -302,19 +277,21 @@ function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--f
         inputEl.setAttribute("aria-expanded", "false");
     };
 
-    const showStatusItem = text => {
-        listEl.innerHTML = `<li class="ac-item" data-value="none" style="color:var(--muted);cursor:default">${escapeHtml(text)}</li>`;
+    function showList() {
         listEl.hidden = false;
         inputEl.setAttribute("aria-expanded", "true");
+    }
+
+    const showStatusItem = text => {
+        listEl.innerHTML = `<li class="ac-item" data-value="none" style="color:var(--muted);cursor:default">${escapeHtml(text)}</li>`;
+        showList();
     };
 
     const render = items => {
         activeIndex = -1;
         if (!items.length) return hide();
         listEl.innerHTML = items.map((item, idx) => {
-            const value = typeof item === "string" ? item : item.value;
-            const label = typeof item === "string" ? item : item.label;
-            const badgeHtml = typeof item === "string" ? "" : (item.badgeHtml || "");
+            const { value = item, label = value, badgeHtml = "" } = item;
             return `
                 <li class="ac-item" role="option" data-value="${escapeHtml(value)}" data-index="${idx}">
                     <span><i class="fa-solid ${iconClass}" style="color:${iconColor};margin-right:6px"></i>${escapeHtml(label)}</span>
@@ -322,34 +299,31 @@ function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--f
                 </li>
             `;
         }).join("");
-        listEl.hidden = false;
-        inputEl.setAttribute("aria-expanded", "true");
+        showList();
     };
 
     const openList = async (overrideQuery = null) => {
-        const rawQuery = typeof overrideQuery === "string" ? overrideQuery : (inputEl.value || "").trim();
+        const rawQuery = overrideQuery ?? inputEl.value.trim();
         const items = await getItems(showStatusItem, rawQuery);
         if (!items) return;
-        if (!filterItems) {
-            render(items.slice(0, limit));
-            return;
-        }
         const query = rawQuery.toLowerCase();
-        const filtered = query ? items.filter(item => item.toLowerCase().includes(query)) : items;
+        const filtered = filterItems && query ? items.filter(item => item.toLowerCase().includes(query)) : items;
         render(filtered.slice(0, limit));
     };
 
     ["input", "focus", "click"].forEach(evt => inputEl.addEventListener(evt, () => openList()));
 
+    function select(value) {
+        if (!value || value === "none") return;
+        hide();
+        onSelect(value);
+    }
+
     listEl.addEventListener("mousedown", event => {
         const item = event.target.closest(".ac-item");
         if (!item) return;
         event.preventDefault();
-        const val = item.dataset.value;
-        if (val && val !== "none") {
-            hide();
-            onSelect(val);
-        }
+        select(item.dataset.value);
     });
 
     inputEl.addEventListener("keydown", event => {
@@ -364,11 +338,7 @@ function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--f
             items.forEach((el, i) => el.classList.toggle("active", i === activeIndex));
         } else if (event.key === "Enter" && activeIndex >= 0) {
             event.preventDefault();
-            const val = items[activeIndex].dataset.value;
-            if (val && val !== "none") {
-                hide();
-                onSelect(val);
-            }
+            select(items[activeIndex].dataset.value);
         } else if (event.key === "Escape") {
             hide();
         }
@@ -381,56 +351,32 @@ function bindAutocompleteList({ inputEl, listEl, iconClass, iconColor = "var(--f
     return { hide, render, open: openList };
 }
 
-/** Fetches and caches the Indian States/UTs list from /states (returns [] on failure). */
-async function safeGetStates() {
-    try {
-        return await getStatesList();
-    } catch {
-        return [];
-    }
+function safeGetStates() {
+    return getStatesList().catch(() => []);
 }
 
-/** Shared State / UT autocomplete binder reused by Location and Schemes pickers. */
 function bindStateAutocomplete(inputEl, listEl, onSelect) {
     return bindAutocompleteList({
         inputEl,
         listEl,
         iconClass: "fa-location-dot",
-        iconColor: "var(--fresh)",
-        limit: 10,
         getItems: safeGetStates,
         onSelect
     });
 }
 
-/**
- * Sets up paired State / UT and District autocomplete pickers for Recommendation and Land Suitability.
- * Returns helpers to hide suggestions, validate selection, and pre-fill values.
- */
-function setupLocationAutocomplete({
-    stateInput = getElement("#state"),
-    stateSuggestions = getElement("#state-suggestions"),
-    districtInput = getElement("#district"),
-    districtSuggestions = getElement("#district-suggestions")
-} = {}) {
+function setupLocationAutocomplete(prefix = "") {
+    const stateInput = getElement("#" + prefix + "state");
+    const districtInput = getElement("#" + prefix + "district");
     let currentDistricts = [];
 
-    // Fetches districts for the selected state from /districts
-    async function loadDistricts(stateName) {
-        if (!stateName) {
-            currentDistricts = [];
-            return [];
-        }
-        try {
-            currentDistricts = await fetchApi(`/districts?state=${encodeURIComponent(stateName)}`);
-            return currentDistricts;
-        } catch {
-            currentDistricts = [];
-            return [];
-        }
+    async function loadDistricts(state) {
+        currentDistricts = state
+            ? await fetchApi("/districts?state=" + encodeURIComponent(state)).catch(() => [])
+            : [];
+        return currentDistricts;
     }
 
-    // Handles state selection and pre-loads its districts
     async function selectState(st) {
         if (!st) return;
         if (stateInput) stateInput.value = st;
@@ -447,13 +393,11 @@ function setupLocationAutocomplete({
         }
     }
 
-    // Bind State autocomplete
-    const stateAc = bindStateAutocomplete(stateInput, stateSuggestions, selectState);
+    const stateAc = bindStateAutocomplete(stateInput, getElement("#" + prefix + "state-suggestions"), selectState);
 
-    // Bind District autocomplete (depends on selected State)
     const districtAc = bindAutocompleteList({
         inputEl: districtInput,
-        listEl: districtSuggestions,
+        listEl: getElement("#" + prefix + "district-suggestions"),
         iconClass: "fa-map-pin",
         iconColor: "var(--forest)",
         limit: 15,
@@ -479,7 +423,6 @@ function setupLocationAutocomplete({
             stateAc.hide();
             districtAc.hide();
         },
-        // Verifies typed state and district match valid backend entries
         validateSelection: async () => {
             const allStates = await getStatesList();
             const typedState = (stateInput?.value || "").trim();
@@ -507,16 +450,10 @@ function setupLocationAutocomplete({
     };
 }
 
-
-// ============================================================================
-// 4. PAGE CONTROLLER IMPLEMENTATIONS
-// ============================================================================
-
+// PAGE CONTROLLER IMPLEMENTATIONS
 const pageControllers = {};
 
-// ----------------------------------------------------------------------------
-// 4.1 Home Page: Loads crop count badge for the hero stats bar
-// ----------------------------------------------------------------------------
+// Home Page: Loads crop count badge for the hero stats bar
 pageControllers.index = async function () {
     try {
         const metadata = await fetchApi("/meta");
@@ -527,23 +464,20 @@ pageControllers.index = async function () {
     }
 };
 
-// ----------------------------------------------------------------------------
-// 4.3 Crop Recommendation Page: Soil + location submit, charts, and inline What-If
-// ----------------------------------------------------------------------------
+// Crop Recommendation Page: Soil + location submit, charts, and inline What-If
 pageControllers.recommendation = async function () {
     const fillExampleBtn = getElement("#fill-example");
     const formElement = getElement("#predict-form");
 
-    // Restore previously entered soil inputs and initialize location pickers
-    restoreFieldInputs(["N", "P", "K", "ph"]);
+    restoreFieldInputs(SOIL_FIELDS);
     const locationPicker = setupLocationAutocomplete();
 
     // "Use example" button: loads sample Rice soil values and Hyderabad, Telangana
     if (fillExampleBtn) {
         fillExampleBtn.onclick = async function () {
-            ["N", "P", "K", "ph"].forEach(key => {
+            SOIL_FIELDS.forEach(key => {
                 const input = getElement("#f-" + key);
-                if (input) input.value = FIELD_DEFINITIONS[key].defaultValue;
+                if (input) input.value = input.defaultValue;
             });
             await locationPicker.setStateAndDistrict("Telangana", "Hyderabad");
             showToast("Example values loaded (Rice in Hyderabad, Telangana)");
@@ -551,43 +485,32 @@ pageControllers.recommendation = async function () {
     }
 
     // "Recommend crop" submit: validates inputs, calls /predict, renders results + What-If trigger
-    formElement.onsubmit = function (event) {
-        event.preventDefault();
-        locationPicker.hideAll();
-        const submitButton = getElement("#go");
+    bindSubmit(formElement, async () => {
+        const wiWrapper = getElement("#what-if-wrapper");
+        if (wiWrapper) wiWrapper.hidden = true;
 
-        executeWithLoadingState(submitButton, async function () {
-            const wiWrapper = getElement("#what-if-wrapper");
-            if (wiWrapper) wiWrapper.hidden = true;
+        const location = await locationPicker.validateSelection();
+        const conditionsPayload = { ...readFormFeatures(SOIL_FIELDS), location };
 
-            const location = await locationPicker.validateSelection();
-            const conditionsPayload = readFormFeatures(["N", "P", "K", "ph"]);
-            conditionsPayload.location = { state: location.state, district: location.district };
+        const predictionResult = await fetchApi("/predict", conditionsPayload);
+        const weather = predictionResult.weather || {};
+        const baseConditions = {
+            N: conditionsPayload.N,
+            P: conditionsPayload.P,
+            K: conditionsPayload.K,
+            ph: conditionsPayload.ph,
+            temperature: Number(weather.temperature ?? FIELD_DEFINITIONS.temperature.defaultValue),
+            humidity: Number(weather.humidity ?? FIELD_DEFINITIONS.humidity.defaultValue),
+            rainfall: Number(weather.rainfall ?? FIELD_DEFINITIONS.rainfall.defaultValue),
+            state: location.state
+        };
 
-            const predictionResult = await fetchApi("/predict", conditionsPayload);
-            const weather = predictionResult.weather || {};
-            const baseConditions = {
-                N: conditionsPayload.N,
-                P: conditionsPayload.P,
-                K: conditionsPayload.K,
-                ph: conditionsPayload.ph,
-                temperature: Number(weather.temperature ?? FIELD_DEFINITIONS.temperature.defaultValue),
-                humidity: Number(weather.humidity ?? FIELD_DEFINITIONS.humidity.defaultValue),
-                rainfall: Number(weather.rainfall ?? FIELD_DEFINITIONS.rainfall.defaultValue),
-                state: location.state
-            };
-
-            displayRecommendationResult(predictionResult, baseConditions);
-            setupSaveAdvisory(conditionsPayload, predictionResult);
-            getElement("#result").scrollIntoView({ behavior: "smooth", block: "start" });
-        });
-    };
+        displayRecommendationResult(predictionResult, baseConditions);
+        setupSaveAdvisory(conditionsPayload, predictionResult);
+        getElement("#result").scrollIntoView({ behavior: "smooth", block: "start" });
+    }, { beforeSubmit: locationPicker.hideAll });
 };
 
-/**
- * Renders the Crop Recommendation result cards (weather, crop card, groundwater + water risk,
- * top-3 and explanation charts, and diagnostics) and initializes the inline What-If panel.
- */
 function displayRecommendationResult(result, baseConditions = null) {
     const status = result.status;
     let htmlContent = "";
@@ -724,7 +647,6 @@ function displayRecommendationResult(result, baseConditions = null) {
 
     getElement("#result").innerHTML = htmlContent;
 
-    // Reveal the What-If Analysis button below "Recommend crop"
     if (baseConditions) {
         setupInlineWhatIf(baseConditions, result);
     }
@@ -732,47 +654,28 @@ function displayRecommendationResult(result, baseConditions = null) {
     // Block D: Draw Top-3 Suitability and Feature Attribution charts
     if (status !== "OUT_OF_RANGE") {
         if (Array.isArray(result.top_k)) {
-            renderChart("c-top", {
-                type: "bar",
-                data: {
-                    labels: result.top_k.map(item => capitalizeFirstLetter(item.crop)),
-                    datasets: [{
-                        data: result.top_k.map(item => item.suitability !== undefined ? item.suitability : Math.round(item.probability * 100)),
-                        backgroundColor: CHART_COLORS
-                    }]
-                },
-                options: {
-                    indexAxis: "y",
-                    plugins: { legend: { display: false } },
-                    scales: { x: { max: 100, title: { display: true, text: "Land Suitability (%)" } } }
-                }
+            const labels = result.top_k.map(item => capitalizeFirstLetter(item.crop));
+            const data = result.top_k.map(item => item.suitability !== undefined ? item.suitability : Math.round(item.probability * 100));
+            renderBarChart("c-top", labels, [{ data, backgroundColor: CHART_COLORS }], {
+                indexAxis: "y",
+                plugins: { legend: { display: false } },
+                scales: { x: { max: 100, title: { display: true, text: "Land Suitability (%)" } } }
             });
         }
 
         if (Array.isArray(result.explanation)) {
-            renderChart("c-exp", {
-                type: "bar",
-                data: {
-                    labels: result.explanation.map(item => `${item.feature} = ${item.value}`),
-                    datasets: [{
-                        data: result.explanation.map(item => item.effect),
-                        backgroundColor: result.explanation.map(item => item.effect >= 0 ? "#4C956C" : "#B3392F")
-                    }]
-                },
-                options: { indexAxis: "y", plugins: { legend: { display: false } } }
+            const labels = result.explanation.map(item => `${item.feature} = ${item.value}`);
+            const effects = result.explanation.map(item => item.effect);
+            const colors = effects.map(effect => effect >= 0 ? "#4C956C" : "#B3392F");
+            renderBarChart("c-exp", labels, [{ data: effects, backgroundColor: colors }], {
+                indexAxis: "y",
+                plugins: { legend: { display: false } }
             });
         }
     }
 }
 
-// ----------------------------------------------------------------------------
-// 4.4 Ideal Conditions Explorer & Shared Range Renderer
-// ----------------------------------------------------------------------------
-
-/**
- * Renders tags, ideal/acceptable range table, and reference economics for a crop.
- * Shared by Ideal Conditions Explorer and the Crop Rotation expandable panel.
- */
+// Ideal Conditions Explorer
 function renderIdealConditionsDetailsHtml(c) {
     return `
         <div class="tags">
@@ -781,14 +684,12 @@ function renderIdealConditionsDetailsHtml(c) {
             ${c.soil ? `<span>${escapeHtml(c.soil)}</span>` : ""}
         </div>
         <table class="rng">
-            <tr><th>Feature</th><th>Ideal</th><th>Acceptable</th></tr>
-            ${Object.entries(c.ranges || {}).map(([feat, rng]) => `
-                <tr>
-                    <td>${FIELD_DEFINITIONS[feat] ? FIELD_DEFINITIONS[feat].label.replace(/ \(.*/, "") : escapeHtml(feat)}</td>
-                    <td>${rng.ideal[0]}–${rng.ideal[1]}</td>
-                    <td>${rng.acceptable[0]}–${rng.acceptable[1]}</td>
-                </tr>
-            `).join("")}
+            ${renderTableRow(["Feature", "Ideal", "Acceptable"], { header: true })}
+            ${Object.entries(c.ranges || {}).map(([feature, range]) => renderTableRow([
+                FIELD_DEFINITIONS[feature]?.label.replace(/ \(.*/, "") ?? feature,
+                range.ideal.join("–"),
+                range.acceptable.join("–")
+            ])).join("")}
         </table>
         <div class="note">
             Ref. price ${formatRupees(c.ref_price)}/q · yield ${c.yield_q_ha} q/ha · cost ${formatRupees(c.cost_ha)}/ha · N-P₂O₅-K₂O ${c.N}-${c.P2O5}-${c.K2O} kg/ha
@@ -796,7 +697,6 @@ function renderIdealConditionsDetailsHtml(c) {
     `;
 }
 
-/** Loads all 22 crops' agronomic details and filters cards by search query and season. */
 pageControllers.ideal_conditions = async function () {
     const searchInput = getElement("#q");
     const seasonFilter = getElement("#season");
@@ -834,11 +734,7 @@ pageControllers.ideal_conditions = async function () {
     renderFilteredCards();
 };
 
-// ----------------------------------------------------------------------------
-// 4.5 Land Suitability Checker (with Integrated Fertilizer Plan)
-// ----------------------------------------------------------------------------
-
-/** Renders the Fertilizer Plan panel (Urea/DAP/MOP totals, nutrient table, schedule, sponsors). */
+// Land Suitability Checker (with Integrated Fertilizer Plan)
 function renderFertilizerPlanHtml(result, switchActionHtml = "") {
     const quantities = result.quantity;
     const soilBadge = level => level === "LOW" ? "low" : level === "HIGH" ? "ideal" : "medium";
@@ -858,15 +754,13 @@ function renderFertilizerPlanHtml(result, switchActionHtml = "") {
 
             <div class="tw" style="margin-top:14px">
                 <table>
-                    <tr><th>Nutrient</th><th>Soil Class</th><th>Crop Dose</th><th>Adjusted Need</th></tr>
-                    ${FERTILIZER_ROWS.map(row => `
-                        <tr>
-                            <td>${row.label}</td>
-                            <td>${renderBadge(soilBadge(result.soil_class[row.soilKey]), result.soil_class[row.soilKey])}</td>
-                            <td>${result.recommended_dose_kg_ha[row.doseKey]} kg/ha</td>
-                            <td>${result.nutrient_need_kg_ha[row.needKey]} kg/ha (${result.adjustment[row.soilKey]})</td>
-                        </tr>
-                    `).join("")}
+                    ${renderTableRow(["Nutrient", "Soil Class", "Crop Dose", "Adjusted Need"], { header: true })}
+                    ${FERTILIZER_ROWS.map(({ label, soilKey, doseKey, needKey }) => renderTableRow([
+                        label,
+                        createBadge(soilBadge(result.soil_class[soilKey]), result.soil_class[soilKey]),
+                        `${result.recommended_dose_kg_ha[doseKey]} kg/ha`,
+                        `${result.nutrient_need_kg_ha[needKey]} kg/ha (${result.adjustment[soilKey]})`
+                    ])).join("")}
                 </table>
             </div>
 
@@ -892,166 +786,132 @@ function renderFertilizerPlanHtml(result, switchActionHtml = "") {
     `;
 }
 
-/** Handles Land Suitability form submission, suitability breakdown, ML opinion, and Fertilizer Plan. */
 pageControllers.land_check = async function () {
     const cropSelect = getElement("#crop");
     const areaInput = getElement("#area");
     const formElement = getElement("#form");
 
-    await populateCropDropdown(cropSelect, false);
-    restoreFieldInputs(["N", "P", "K", "ph"]);
+    await populateCropDropdown(cropSelect);
+    restoreFieldInputs(SOIL_FIELDS);
 
     const locationPicker = setupLocationAutocomplete();
 
-    formElement.onsubmit = function (event) {
-        event.preventDefault();
-        locationPicker.hideAll();
-        const submitButton = getElement("#go");
+    bindSubmit(formElement, async () => {
+        const location = await locationPicker.validateSelection();
+        const soilNutrients = readFormFeatures(SOIL_FIELDS);
+        const areaValue = areaInput ? parseFloat(areaInput.value) : 1;
+        if (!(areaValue > 0)) {
+            throw new Error("Land area must be greater than 0");
+        }
 
-        executeWithLoadingState(submitButton, async function () {
-            const location = await locationPicker.validateSelection();
-            const soilNutrients = readFormFeatures(["N", "P", "K", "ph"]);
-            const areaValue = areaInput ? parseFloat(areaInput.value) : 1;
-            if (!(areaValue > 0)) {
-                throw new Error("Land area must be greater than 0");
-            }
+        const result = await fetchApi("/land-check", { crop: cropSelect.value, ...soilNutrients, location });
 
-            // 1. Evaluate crop land suitability and live district weather via /land-check
-            const result = await fetchApi("/land-check", {
-                crop: cropSelect.value,
-                N: soilNutrients.N,
-                P: soilNutrients.P,
-                K: soilNutrients.K,
-                ph: soilNutrients.ph,
-                location: { state: location.state, district: location.district }
-            });
+        const recommendedCrop = result.ml && result.ml.status !== "OUT_OF_RANGE" && result.ml.predicted_crop
+            ? result.ml.predicted_crop
+            : null;
+        const defaultPlanCrop = recommendedCrop || result.crop;
 
-            // 2. Fetch Fertilizer Plan for the ML recommended crop (falling back to selected crop if OOD)
-            const recommendedCrop = result.ml && result.ml.status !== "OUT_OF_RANGE" && result.ml.predicted_crop
-                ? result.ml.predicted_crop
-                : null;
-            const defaultPlanCrop = recommendedCrop || result.crop;
+        function getFertilizerPlan(crop) {
+            const { N, P, K } = soilNutrients;
+            return fetchApi("/fertilizer", { crop, N, P, K, area_ha: areaValue });
+        }
+        const fertilizerResult = await getFertilizerPlan(defaultPlanCrop);
 
-            const fertilizerResult = await fetchApi("/fertilizer", {
-                crop: defaultPlanCrop,
-                N: soilNutrients.N,
-                P: soilNutrients.P,
-                K: soilNutrients.K,
-                area_ha: areaValue
-            });
+        function buildSwitchButtonHtml(activeCrop) {
+            if (!recommendedCrop || recommendedCrop === result.crop) return "";
+            const targetCrop = activeCrop === recommendedCrop ? result.crop : recommendedCrop;
+            const label = activeCrop === recommendedCrop
+                ? `Show plan for selected crop (${capitalizeFirstLetter(result.crop)})`
+                : `Show plan for recommended crop (${capitalizeFirstLetter(recommendedCrop)})`;
+            return `<button type="button" class="btn ghost sm" id="switch-fert-crop" data-target-crop="${escapeHtml(targetCrop)}"><i class="fa-solid fa-repeat"></i> ${label}</button>`;
+        }
 
-            // Builds a toggle button when selected crop and ML recommended crop differ
-            function buildSwitchButtonHtml(activeCrop) {
-                if (!recommendedCrop || recommendedCrop === result.crop) return "";
-                const targetCrop = activeCrop === recommendedCrop ? result.crop : recommendedCrop;
-                const label = activeCrop === recommendedCrop
-                    ? `Show plan for selected crop (${capitalizeFirstLetter(result.crop)})`
-                    : `Show plan for recommended crop (${capitalizeFirstLetter(recommendedCrop)})`;
-                return `<button type="button" class="btn ghost sm" id="switch-fert-crop" data-target-crop="${escapeHtml(targetCrop)}"><i class="fa-solid fa-repeat"></i> ${label}</button>`;
-            }
-
-            // 3. Render Weather, Suitability Gauge, Feature Ranges Table, Fertilizer Plan, and ML Opinion
-            getElement("#result").innerHTML = `
-                ${result.weather ? `
-                    <div class="weather-box" style="margin-bottom:16px">
-                        <div class="weather-head">
-                            <span class="city-name"><i class="fa-solid fa-location-dot"></i> Weather for ${escapeHtml(result.location?.district || '')}, ${escapeHtml(result.location?.state || '')}</span>
-                            <span class="badge b-ok"><i class="fa-solid fa-cloud-sun"></i> Live Weather</span>
+        getElement("#result").innerHTML = `
+            ${result.weather ? `
+                <div class="weather-box" style="margin-bottom:16px">
+                    <div class="weather-head">
+                        <span class="city-name"><i class="fa-solid fa-location-dot"></i> Weather for ${escapeHtml(result.location?.district || '')}, ${escapeHtml(result.location?.state || '')}</span>
+                        <span class="badge b-ok"><i class="fa-solid fa-cloud-sun"></i> Live Weather</span>
+                    </div>
+                    <div class="weather-metrics">
+                        <div class="metric">
+                            <span class="metric-val">${result.weather.temperature}°C</span>
+                            <span class="metric-lbl"><i class="fa-solid fa-temperature-half"></i> Temperature</span>
                         </div>
-                        <div class="weather-metrics">
-                            <div class="metric">
-                                <span class="metric-val">${result.weather.temperature}°C</span>
-                                <span class="metric-lbl"><i class="fa-solid fa-temperature-half"></i> Temperature</span>
-                            </div>
-                            <div class="metric">
-                                <span class="metric-val">${result.weather.humidity}%</span>
-                                <span class="metric-lbl"><i class="fa-solid fa-droplet"></i> Humidity</span>
-                            </div>
-                            <div class="metric">
-                                <span class="metric-val">${result.weather.rainfall} mm</span>
-                                <span class="metric-lbl"><i class="fa-solid fa-cloud-rain"></i> Rainfall</span>
-                            </div>
+                        <div class="metric">
+                            <span class="metric-val">${result.weather.humidity}%</span>
+                            <span class="metric-lbl"><i class="fa-solid fa-droplet"></i> Humidity</span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-val">${result.weather.rainfall} mm</span>
+                            <span class="metric-lbl"><i class="fa-solid fa-cloud-rain"></i> Rainfall</span>
                         </div>
                     </div>
-                ` : ""}
-
-                <div class="panel" style="text-align:center">
-                    <div class="gauge" style="--p:${result.score}">
-                        <span>${result.score}%</span>
-                    </div>
-                    <p style="margin:12px 0 0">Suitability score for <b>${capitalizeFirstLetter(result.crop)}</b></p>
-                    ${renderBadge(result.verdict)}
                 </div>
+            ` : ""}
 
-                <div class="panel tw">
-                    <table>
-                        <tr><th>Feature</th><th>Your Land / Climate Value</th><th>Ideal Range</th><th>Status</th></tr>
-                        ${result.features.map(f => `
-                            <tr>
-                                <td>${FIELD_DEFINITIONS[f.feature] ? FIELD_DEFINITIONS[f.feature].label : f.feature}</td>
-                                <td>${f.value}</td>
-                                <td>${f.ideal.join(" – ")}</td>
-                                <td>${renderBadge(f.status)}</td>
-                            </tr>
-                        `).join("")}
-                    </table>
+            <div class="panel" style="text-align:center">
+                <div class="gauge" style="--p:${result.score}">
+                    <span>${result.score}%</span>
                 </div>
+                <p style="margin:12px 0 0">Suitability score for <b>${capitalizeFirstLetter(result.crop)}</b></p>
+                ${renderBadge(result.verdict)}
+            </div>
 
-                <div id="land-fertilizer-plan">
-                    ${renderFertilizerPlanHtml(fertilizerResult, buildSwitchButtonHtml(defaultPlanCrop))}
-                </div>
+            <div class="panel tw">
+                <table>
+                    ${renderTableRow(["Feature", "Your Land / Climate Value", "Ideal Range", "Status"], { header: true })}
+                    ${result.features.map(({ feature, value, ideal, status }) => renderTableRow([
+                        FIELD_DEFINITIONS[feature]?.label ?? feature, value, ideal.join(" – "), createBadge(status)
+                    ])).join("")}
+                </table>
+            </div>
 
-                <div class="panel">
-                    <h3><i class="fa-solid fa-brain"></i> Machine Learning Opinion</h3>
-                    ${result.ml.status === "OUT_OF_RANGE"
-                    ? `<div class="alert bad">Inputs are out of the model's range – no ML opinion available.</div>`
-                    : `
-                            <p>
-                                Model's top recommendation for this land: <b>${capitalizeFirstLetter(result.ml.predicted_crop)}</b> 
-                                (${renderBadge(getStatusBadgeClass(result.ml.predicted_crop_verdict || "SUITABLE"), result.ml.predicted_crop_verdict || "SUITABLE")} · <b>${result.ml.predicted_crop_suitability}% suitability</b>).
-                            </p>
-                            <p>
-                                Suitability score for <b>${capitalizeFirstLetter(result.crop)}</b>: 
-                                <b>${result.score}%</b> (${renderBadge(getStatusBadgeClass(result.verdict), result.verdict)}).
-                            </p>
-                        `
-                }
-                    <div class="note">${result.note}</div>
-                </div>
-            `;
+            <div id="land-fertilizer-plan">
+                ${renderFertilizerPlanHtml(fertilizerResult, buildSwitchButtonHtml(defaultPlanCrop))}
+            </div>
 
-            // 4. Bind in-place Fertilizer Plan crop switching
-            function bindSwitchFertCrop() {
-                const switchBtn = getElement("#switch-fert-crop");
-                if (!switchBtn) return;
-                switchBtn.onclick = function () {
-                    const targetCrop = switchBtn.dataset.targetCrop;
-                    executeWithLoadingState(switchBtn, async function () {
-                        const updatedFert = await fetchApi("/fertilizer", {
-                            crop: targetCrop,
-                            N: soilNutrients.N,
-                            P: soilNutrients.P,
-                            K: soilNutrients.K,
-                            area_ha: areaValue
-                        });
-                        const fertContainer = getElement("#land-fertilizer-plan");
-                        if (fertContainer) {
-                            fertContainer.innerHTML = renderFertilizerPlanHtml(updatedFert, buildSwitchButtonHtml(targetCrop));
-                            bindSwitchFertCrop();
-                        }
-                    }, "#land-fertilizer-plan");
-                };
+            <div class="panel">
+                <h3><i class="fa-solid fa-brain"></i> Machine Learning Opinion</h3>
+                ${result.ml.status === "OUT_OF_RANGE"
+                ? `<div class="alert bad">Inputs are out of the model's range – no ML opinion available.</div>`
+                : `
+                        <p>
+                            Model's top recommendation for this land: <b>${capitalizeFirstLetter(result.ml.predicted_crop)}</b>
+                            (${renderBadge(getStatusBadgeClass(result.ml.predicted_crop_verdict || "SUITABLE"), result.ml.predicted_crop_verdict || "SUITABLE")} · <b>${result.ml.predicted_crop_suitability}% suitability</b>).
+                        </p>
+                        <p>
+                            Suitability score for <b>${capitalizeFirstLetter(result.crop)}</b>:
+                            <b>${result.score}%</b> (${renderBadge(getStatusBadgeClass(result.verdict), result.verdict)}).
+                        </p>
+                    `
             }
-            bindSwitchFertCrop();
+                <div class="note">${result.note}</div>
+            </div>
+        `;
 
-            getElement("#result").scrollIntoView({ behavior: "smooth", block: "start" });
-        });
-    };
+        function bindSwitchFertCrop() {
+            const switchBtn = getElement("#switch-fert-crop");
+            if (!switchBtn) return;
+            switchBtn.onclick = function () {
+                const targetCrop = switchBtn.dataset.targetCrop;
+                executeWithLoadingState(switchBtn, async function () {
+                    const updatedFert = await getFertilizerPlan(targetCrop);
+                    const fertContainer = getElement("#land-fertilizer-plan");
+                    if (fertContainer) {
+                        fertContainer.innerHTML = renderFertilizerPlanHtml(updatedFert, buildSwitchButtonHtml(targetCrop));
+                        bindSwitchFertCrop();
+                    }
+                }, "#land-fertilizer-plan");
+            };
+        }
+        bindSwitchFertCrop();
+
+        getElement("#result").scrollIntoView({ behavior: "smooth", block: "start" });
+    }, { beforeSubmit: locationPicker.hideAll });
 };
 
-// ----------------------------------------------------------------------------
-// 4.6 Profit Estimation (with Integrated Live Market Prices)
-// ----------------------------------------------------------------------------
+// Profit Estimation (with Integrated Live Market Prices)
 pageControllers.profit = async function () {
     const cropSelect = getElement("#crop");
     const stateInput = getElement("#state");
@@ -1063,9 +923,8 @@ pageControllers.profit = async function () {
     const formElement = getElement("#form");
     const liveStatesByCrop = {};
 
-    await populateCropDropdown(cropSelect, false);
+    await populateCropDropdown(cropSelect);
 
-    // Loads and caches the list of states currently returning live Agmarknet records for a crop
     async function loadLiveStatesForCrop(crop) {
         if (!crop) return [];
         if (liveStatesByCrop[crop]) return liveStatesByCrop[crop];
@@ -1098,45 +957,27 @@ pageControllers.profit = async function () {
                 loadLiveStatesForCrop(crop),
                 safeGetStates()
             ]);
-            const liveSet = new Set(liveStates.map(s => s.toLowerCase()));
-            const query = (rawQuery || "").trim().toLowerCase();
-
-            // When not searching, display ONLY states that have live market prices
-            if (!query) {
-                if (!liveStates.length) {
-                    showStatusItem(`No live market states for ${capitalizeFirstLetter(crop)} — type to search any state`);
-                    return null;
-                }
-                return liveStates.map(st => ({
-                    value: st,
-                    label: st,
-                    badgeHtml: `<span class="badge b-live">Live</span>`
-                }));
-            }
-
-            // When typing a search query, search across ALL states (live first, then not-live reference states)
-            const seen = new Set();
-            const combined = [];
-            [...liveStates, ...allStates].forEach(st => {
-                const key = st.toLowerCase();
-                if (!seen.has(key) && key.includes(query)) {
-                    seen.add(key);
-                    const hasLive = liveSet.has(key);
-                    combined.push({
-                        value: st,
-                        label: st,
-                        badgeHtml: hasLive
-                            ? `<span class="badge b-live">Live</span>`
-                            : `<span class="badge b-ref">Not live</span>`
-                    });
-                }
-            });
-
-            if (!combined.length) {
-                showStatusItem("No matching states found");
+            const query = rawQuery.trim().toLowerCase();
+            if (!query && !liveStates.length) {
+                showStatusItem(`No live market states for ${capitalizeFirstLetter(crop)} — type to search any state`);
                 return null;
             }
-            return combined;
+            const liveNames = new Set(liveStates.map(state => state.toLowerCase()));
+            const candidates = query ? [...liveStates, ...allStates] : liveStates;
+            const seen = new Set();
+            const matches = [];
+            for (const state of candidates) {
+                const name = state.toLowerCase();
+                if (query && (seen.has(name) || !name.includes(query))) continue;
+                seen.add(name);
+                matches.push({
+                    value: state,
+                    badgeHtml: liveNames.has(name) ? renderBadge("live", "Live") : renderBadge("ref", "Not live")
+                });
+            }
+            if (matches.length) return matches;
+            showStatusItem("No matching states found");
+            return null;
         },
         onSelect: val => {
             if (stateInput) stateInput.value = val;
@@ -1155,7 +996,6 @@ pageControllers.profit = async function () {
         });
     }
 
-    // Syncs Yield/Cost placeholders and preloads live-market states whenever selected crop changes
     async function handleCropChange() {
         const crop = cropSelect.value;
         const [cropDetails] = await Promise.all([
@@ -1169,173 +1009,130 @@ pageControllers.profit = async function () {
     cropSelect.onchange = handleCropChange;
     await handleCropChange();
 
-    // Fetches average live market price for crop/state and displays Current Market Price above Estimated Profit
-    formElement.onsubmit = function (event) {
-        event.preventDefault();
-        stateAc.hide();
-        const submitButton = getElement("#go");
+    bindSubmit(formElement, async () => {
+        const areaValue = parseFloat(areaInput.value);
+        if (!(areaValue > 0)) {
+            throw new Error("Area must be greater than 0 hectares.");
+        }
 
-        executeWithLoadingState(submitButton, async function () {
-            const areaValue = parseFloat(areaInput.value);
-            if (!(areaValue > 0)) {
-                throw new Error("Area must be greater than 0 hectares.");
+        const typedState = (stateInput?.value || "").trim();
+        let selectedState = null;
+        if (typedState) {
+            const [allStates, liveStates] = await Promise.all([
+                safeGetStates(),
+                loadLiveStatesForCrop(cropSelect.value)
+            ]);
+            const candidates = [...liveStates, ...allStates];
+            selectedState = candidates.find(s => s.toLowerCase() === typedState.toLowerCase()) || null;
+            if (!selectedState) {
+                throw new Error("Choose a State / UT from the suggestions.");
             }
+            if (stateInput) stateInput.value = selectedState;
+        }
 
-            const typedState = (stateInput?.value || "").trim();
-            let selectedState = null;
-            if (typedState) {
-                const [allStates, liveStates] = await Promise.all([
-                    safeGetStates(),
-                    loadLiveStatesForCrop(cropSelect.value)
-                ]);
-                const candidates = [...liveStates, ...allStates];
-                selectedState = candidates.find(s => s.toLowerCase() === typedState.toLowerCase()) || null;
-                if (!selectedState) {
-                    throw new Error("Choose a State / UT from the suggestions.");
-                }
-                if (stateInput) stateInput.value = selectedState;
-            }
+        const payload = {
+            crop: cropSelect.value,
+            area_ha: areaValue,
+            state: selectedState
+        };
 
-            const payload = {
-                crop: cropSelect.value,
-                area_ha: areaValue,
-                state: selectedState
-            };
+        [
+            ["yield_q_ha", yieldInput],
+            ["cost_per_ha", costInput]
+        ].forEach(([key, input]) => {
+            const parsed = parseFloat(input.value);
+            if (!isNaN(parsed)) payload[key] = parsed;
+        });
 
-            [
-                ["yield_q_ha", yieldInput],
-                ["cost_per_ha", costInput]
-            ].forEach(([key, input]) => {
-                const parsed = parseFloat(input.value);
-                if (!isNaN(parsed)) payload[key] = parsed;
-            });
+        const result = await fetchApi("/profit", payload);
+        const scenarios = result.scenarios;
+        const marketData = result.market || {};
+        const isLive = marketData.type === "live";
+        const locationLabel = selectedState || "";
+        const hasLiveRecords = isLive && Array.isArray(marketData.records) && marketData.records.length > 0;
 
-            const result = await fetchApi("/profit", payload);
-            const scenarios = result.scenarios;
-            const marketData = result.market || {};
-            const isLive = marketData.type === "live";
-            const locationLabel = selectedState || "";
-            const hasLiveRecords = isLive && Array.isArray(marketData.records) && marketData.records.length > 0;
-
-            // 1. Current Market Price block (average across all prices in selected state, shown first)
-            const marketHtml = `
-                <div class="panel">
-                    <div class="inl" style="justify-content:space-between">
-                        <h3 style="margin:0"><i class="fa-solid fa-chart-line"></i> Current Market Price — ${escapeHtml(capitalizeFirstLetter(result.crop))}${locationLabel ? ` (${escapeHtml(locationLabel)})` : ""}</h3>
-                        ${renderBadge(isLive ? "live" : "ref", isLive ? "LIVE STATE AVERAGE" : "REFERENCE PRICE (not live)")}
-                    </div>
-                    <div class="kv">
-                        <div><b>${formatRupees(result.price_per_q)} / q</b><span>Average Market Price (${escapeHtml(result.price_source)})</span></div>
-                        ${hasLiveRecords ? `<div><b>${marketData.records.length}</b><span>Mandi prices averaged</span></div>` : ""}
-                    </div>
-                    <p class="note" style="margin-top:0">
-                        ${escapeHtml(marketData.message || "")}
-                        ${marketData.retrieved_on ? ` · Retrieved: ${escapeHtml(marketData.retrieved_on)}` : ""}
-                        ${marketData.latest_market_date ? ` · Latest: ${escapeHtml(marketData.latest_market_date)}` : ""}
-                    </p>
-                    ${hasLiveRecords ? `
-                        <div class="chart-box" style="margin-top:12px"><canvas id="c-mk"></canvas></div>
-                        <div class="tw" style="margin-top:14px">
-                            <table>
-                                <tr><th>State</th><th>District</th><th>Market (Mandi)</th><th>Arrival Date</th><th>Min</th><th>Max</th><th>Modal Price</th></tr>
-                                ${marketData.records.map(rec => `
-                                    <tr>
-                                        <td>${escapeHtml(rec.state || "–")}</td>
-                                        <td>${escapeHtml(rec.district || "–")}</td>
-                                        <td>${escapeHtml(rec.market || "–")}</td>
-                                        <td>${escapeHtml(rec.date || "–")}</td>
-                                        <td>₹${rec.min}</td>
-                                        <td>₹${rec.max}</td>
-                                        <td><b>₹${rec.modal}</b></td>
-                                    </tr>
-                                `).join("")}
-                            </table>
-                            <div class="note">All prices in ₹ per quintal. Source: Agmarknet via data.gov.in.</div>
-                        </div>
-                    ` : ""}
+        const marketHtml = `
+            <div class="panel">
+                <div class="inl" style="justify-content:space-between">
+                    <h3 style="margin:0"><i class="fa-solid fa-chart-line"></i> Current Market Price — ${escapeHtml(capitalizeFirstLetter(result.crop))}${locationLabel ? ` (${escapeHtml(locationLabel)})` : ""}</h3>
+                    ${renderBadge(isLive ? "live" : "ref", isLive ? "LIVE STATE AVERAGE" : "REFERENCE PRICE (not live)")}
                 </div>
-            `;
-
-            // 2. Estimated Profit block (shown directly below Current Market Price)
-            const typicalProfit = scenarios.typical?.profit ?? 0;
-            const profitColor = typicalProfit < 0 ? "#B3392F" : "#12623a";
-            const profitHtml = `
-                <div class="panel">
-                    <h3><i class="fa-solid fa-indian-rupee-sign"></i> Estimated Profit — ${escapeHtml(capitalizeFirstLetter(result.crop))} (${result.area_ha} ha)</h3>
-                    <div class="kv">
-                        <div><b style="color:${profitColor}">${formatRupees(typicalProfit)}</b><span>Estimated Net Profit (Typical)</span></div>
-                        <div><b>${formatRupees(scenarios.typical?.revenue ?? 0)}</b><span>Expected Revenue (Typical)</span></div>
-                        <div><b>${formatRupees(result.total_cost)}</b><span>Total Cultivation Cost</span></div>
-                        <div><b>${result.break_even_yield_q_ha} q/ha · ${formatRupees(result.break_even_price_per_q)}/q</b><span>Break-even Yield &amp; Price</span></div>
-                    </div>
-
+                <div class="kv">
+                    <div><b>${formatRupees(result.price_per_q)} / q</b><span>Average Market Price (${escapeHtml(result.price_source)})</span></div>
+                    ${hasLiveRecords ? `<div><b>${marketData.records.length}</b><span>Mandi prices averaged</span></div>` : ""}
+                </div>
+                <p class="note" style="margin-top:0">
+                    ${escapeHtml(marketData.message || "")}
+                    ${marketData.retrieved_on ? ` · Retrieved: ${escapeHtml(marketData.retrieved_on)}` : ""}
+                    ${marketData.latest_market_date ? ` · Latest: ${escapeHtml(marketData.latest_market_date)}` : ""}
+                </p>
+                ${hasLiveRecords ? `
+                    <div class="chart-box" style="margin-top:12px"><canvas id="c-mk"></canvas></div>
                     <div class="tw" style="margin-top:14px">
                         <table>
-                            <tr><th>Scenario</th><th>Yield (q/ha)</th><th>Total Yield (q)</th><th>Revenue</th><th>Estimated Net Profit</th></tr>
-                            ${Object.entries(scenarios).map(([level, data]) => `
-                                <tr>
-                                    <td>${capitalizeFirstLetter(level)}</td>
-                                    <td>${data.yield_q_ha}</td>
-                                    <td>${data.total_yield_q}</td>
-                                    <td>${formatRupees(data.revenue)}</td>
-                                    <td><b style="color:${data.profit < 0 ? '#B3392F' : '#12623a'}">${formatRupees(data.profit)}</b></td>
-                                </tr>
-                            `).join("")}
+                            ${renderTableRow(["State", "District", "Market (Mandi)", "Arrival Date", "Min", "Max", "Modal Price"], { header: true })}
+                            ${marketData.records.map(record => renderTableRow([
+                                record.state || "–", record.district || "–", record.market || "–", record.date || "–",
+                                `₹${record.min}`, `₹${record.max}`, boldText(`₹${record.modal}`)
+                            ])).join("")}
                         </table>
+                        <div class="note">All prices in ₹ per quintal. Source: Agmarknet via data.gov.in.</div>
                     </div>
+                ` : ""}
+            </div>
+        `;
 
-                    <div class="chart-box" style="height:240px;margin-top:14px">
-                        <canvas id="c-pf"></canvas>
-                    </div>
-                    <div class="note">${escapeHtml(result.note)}</div>
+        const typicalProfit = scenarios.typical?.profit ?? 0;
+        const profitColor = typicalProfit < 0 ? "#B3392F" : "#12623a";
+        const profitHtml = `
+            <div class="panel">
+                <h3><i class="fa-solid fa-indian-rupee-sign"></i> Estimated Profit — ${escapeHtml(capitalizeFirstLetter(result.crop))} (${result.area_ha} ha)</h3>
+                <div class="kv">
+                    <div><b style="color:${profitColor}">${formatRupees(typicalProfit)}</b><span>Estimated Net Profit (Typical)</span></div>
+                    <div><b>${formatRupees(scenarios.typical?.revenue ?? 0)}</b><span>Expected Revenue (Typical)</span></div>
+                    <div><b>${formatRupees(result.total_cost)}</b><span>Total Cultivation Cost</span></div>
+                    <div><b>${result.break_even_yield_q_ha} q/ha · ${formatRupees(result.break_even_price_per_q)}/q</b><span>Break-even Yield &amp; Price</span></div>
                 </div>
-            `;
 
-            getElement("#result").innerHTML = marketHtml + profitHtml;
+                <div class="tw" style="margin-top:14px">
+                    <table>
+                        ${renderTableRow(["Scenario", "Yield (q/ha)", "Total Yield (q)", "Revenue", "Estimated Net Profit"], { header: true })}
+                        ${Object.entries(scenarios).map(([level, data]) => renderTableRow([
+                            capitalizeFirstLetter(level), data.yield_q_ha, data.total_yield_q, formatRupees(data.revenue),
+                            boldText(formatRupees(data.profit), data.profit < 0 ? "color:#B3392F" : "color:#12623a")
+                        ])).join("")}
+                    </table>
+                </div>
 
-            if (hasLiveRecords) {
-                const sampleRecords = marketData.records.slice(0, 15);
-                renderChart("c-mk", {
-                    type: "bar",
-                    data: {
-                        labels: sampleRecords.map(r => r.market),
-                        datasets: [
-                            { label: "Min Price", data: sampleRecords.map(r => r.min), backgroundColor: "#DCECCB" },
-                            { label: "Modal (Typical)", data: sampleRecords.map(r => r.modal), backgroundColor: "#4C956C" },
-                            { label: "Max Price", data: sampleRecords.map(r => r.max), backgroundColor: "#174D32" }
-                        ]
-                    },
-                    options: { scales: { y: { title: { display: true, text: "₹ / quintal" } } } }
-                });
-            }
+                <div class="chart-box" style="height:240px;margin-top:14px">
+                    <canvas id="c-pf"></canvas>
+                </div>
+                <div class="note">${escapeHtml(result.note)}</div>
+            </div>
+        `;
 
-            renderChart("c-pf", {
-                type: "bar",
-                data: {
-                    labels: Object.keys(scenarios).map(capitalizeFirstLetter),
-                    datasets: [
-                        { label: "Gross Revenue", data: Object.values(scenarios).map(s => s.revenue), backgroundColor: "#4C956C" },
-                        { label: "Net Profit", data: Object.values(scenarios).map(s => s.profit), backgroundColor: "#174D32" }
-                    ]
-                },
-                options: { scales: { y: { title: { display: true, text: "Indian Rupees (₹)" } } } }
-            });
+        getElement("#result").innerHTML = marketHtml + profitHtml;
 
-            getElement("#result").scrollIntoView({ behavior: "smooth", block: "start" });
-        });
-    };
+        if (hasLiveRecords) {
+            const sampleRecords = marketData.records.slice(0, 15);
+            renderGroupedBars("c-mk", sampleRecords.map(record => record.market), sampleRecords, [
+                ["Min Price", record => record.min, "#DCECCB"],
+                ["Modal (Typical)", record => record.modal, "#4C956C"],
+                ["Max Price", record => record.max, "#174D32"]
+            ], "₹ / quintal");
+        }
+
+        renderGroupedBars("c-pf", Object.keys(scenarios).map(capitalizeFirstLetter), Object.values(scenarios), [
+            ["Gross Revenue", scenario => scenario.revenue, "#4C956C"],
+            ["Net Profit", scenario => scenario.profit, "#174D32"]
+        ], "Indian Rupees (₹)");
+
+        getElement("#result").scrollIntoView({ behavior: "smooth", block: "start" });
+    }, { beforeSubmit: stateAc.hide });
 };
 
-// ----------------------------------------------------------------------------
-// 4.8 Inline What-If Analysis & Feature Sweep (Merged into Crop Recommendation)
-// ----------------------------------------------------------------------------
-
-/**
- * Reveals the What-If Analysis button below "Recommend crop" and binds the
- * collapsible Changes comparison form (/what-if) and Sweep form (/what-if/sweep).
- */
+// Inline What-If Analysis & Feature Sweep (Merged into Crop Recommendation)
 function setupInlineWhatIf(baseConditions, normalPrediction = null) {
-    const keys = Object.keys(FIELD_DEFINITIONS);
     const whatIfWrapper = getElement("#what-if-wrapper");
     const toggleBtn = getElement("#toggle-what-if");
     const whatIfSection = getElement("#what-if-section");
@@ -1359,7 +1156,6 @@ function setupInlineWhatIf(baseConditions, normalPrediction = null) {
         return `<b>${capitalizeFirstLetter(cropObj.crop)}</b> (${score})`;
     }
 
-    // Renders a consistent verdict/status badge for Normal and What-If cards
     function renderComparisonBadge(cropObj) {
         if (!cropObj) return "";
         const label = (cropObj.verdict || cropObj.status || "").replace(/_/g, " ");
@@ -1405,7 +1201,11 @@ function setupInlineWhatIf(baseConditions, normalPrediction = null) {
         }
     };
 
-    featureSelect.innerHTML = keys.map(k => `<option value="${k}">${FIELD_DEFINITIONS[k].label}</option>`).join("");
+    function populateFeatures(select) {
+        select.options.length = 0;
+        for (const key of MODEL_FIELDS) select.add(new Option(FIELD_DEFINITIONS[key].label, key));
+    }
+    populateFeatures(featureSelect);
 
     // Appends a dynamic feature modification row (Feature, Mode, Value, Remove)
     function createChangeRow() {
@@ -1416,9 +1216,7 @@ function setupInlineWhatIf(baseConditions, normalPrediction = null) {
         row.innerHTML = `
             <div>
                 <label>Feature</label>
-                <select class="c-f">
-                    ${keys.map(k => `<option value="${k}">${FIELD_DEFINITIONS[k].label}</option>`).join("")}
-                </select>
+                <select class="c-f"></select>
             </div>
             <div>
                 <label>Mode</label>
@@ -1437,146 +1235,125 @@ function setupInlineWhatIf(baseConditions, normalPrediction = null) {
             </button>
         `;
 
-        row.querySelector("button").onclick = () => row.remove();
+        populateFeatures(getElement(".c-f", row));
+        getElement("button", row).onclick = () => row.remove();
         changesContainer.appendChild(row);
     }
 
     createChangeRow();
     addChangeBtn.onclick = createChangeRow;
 
-    // Runs /what-if and renders Normal vs What-If comparison cards, bar chart, and delta table
-    whatIfForm.onsubmit = function (event) {
-        event.preventDefault();
-        const submitButton = getElement("#wi-go");
-
-        executeWithLoadingState(submitButton, async function () {
-            const changes = {};
-            getAllElements(".chg", changesContainer).forEach(row => {
-                const featureKey = row.querySelector(".c-f").value;
-                const mode = row.querySelector(".c-m").value;
-                const value = parseFloat(row.querySelector(".c-v").value);
-                if (!isNaN(value)) {
-                    changes[featureKey] = { mode, value };
-                }
-            });
-
-            if (Object.keys(changes).length === 0) {
-                throw new Error("Please specify at least one change.");
+    bindSubmit(whatIfForm, async () => {
+        const changes = {};
+        getAllElements(".chg", changesContainer).forEach(row => {
+            const featureKey = row.querySelector(".c-f").value;
+            const mode = row.querySelector(".c-m").value;
+            const value = parseFloat(row.querySelector(".c-v").value);
+            if (!isNaN(value)) {
+                changes[featureKey] = { mode, value };
             }
+        });
 
-            const response = await fetchApi("/what-if", { base: baseConditions, changes });
-            const orig = response.original;
-            const mod = response.modified;
-            const metricLabel = response.uses_suitability_scale ? "Land Suitability (%)" : "Probability (%)";
+        if (Object.keys(changes).length === 0) {
+            throw new Error("Please specify at least one change.");
+        }
 
-            getElement("#wi-result").innerHTML = `
-                <div class="grid g2" style="margin-top:12px">
-                    <div class="card">
-                        <div class="note">Normal Prediction</div>
-                        <h3>${formatComparisonCrop(orig)}</h3>
-                        ${renderComparisonBadge(orig)}
-                    </div>
-                    <div class="card">
-                        <div class="note">What-If Analysis Prediction</div>
-                        <h3>${formatComparisonCrop(mod)}</h3>
-                        ${renderComparisonBadge(mod)}
-                    </div>
+        const response = await fetchApi("/what-if", { base: baseConditions, changes });
+        const orig = response.original;
+        const mod = response.modified;
+        const metricLabel = response.uses_suitability_scale ? "Land Suitability (%)" : "Probability (%)";
+
+        getElement("#wi-result").innerHTML = `
+            <div class="grid g2" style="margin-top:12px">
+                <div class="card">
+                    <div class="note">Normal Prediction</div>
+                    <h3>${formatComparisonCrop(orig)}</h3>
+                    ${renderComparisonBadge(orig)}
                 </div>
-
-                ${response.top_crop_changed
-                    ? `<div class="alert"><b>Recommended crop changed:</b> ${capitalizeFirstLetter(orig.crop || "None")} → ${capitalizeFirstLetter(mod.crop || "None")}</div>`
-                    : `<div class="alert"><b>Top crop remains ${capitalizeFirstLetter(mod.crop || orig.crop || "None")}</b> under these modifications.</div>`}
-
-                <div class="panel">
-                    <h3><i class="fa-solid fa-chart-column"></i> Normal vs What-If Comparison</h3>
-                    <div class="chart-box"><canvas id="c-wi"></canvas></div>
+                <div class="card">
+                    <div class="note">What-If Analysis Prediction</div>
+                    <h3>${formatComparisonCrop(mod)}</h3>
+                    ${renderComparisonBadge(mod)}
                 </div>
+            </div>
 
-                <div class="panel tw">
-                    <table>
-                        <tr><th>Modified Feature</th><th>Normal Value</th><th>What-If Value</th></tr>
-                        ${response.influential_changes.map(ch => `
-                            <tr>
-                                <td>${FIELD_DEFINITIONS[ch.feature].label}</td>
-                                <td>${ch.from}</td>
-                                <td>${ch.to}</td>
-                            </tr>
-                        `).join("")}
-                    </table>
-                    <div class="note">${response.note}</div>
-                </div>
-            `;
+            ${response.top_crop_changed
+                ? `<div class="alert"><b>Recommended crop changed:</b> ${capitalizeFirstLetter(orig.crop || "None")} → ${capitalizeFirstLetter(mod.crop || "None")}</div>`
+                : `<div class="alert"><b>Top crop remains ${capitalizeFirstLetter(mod.crop || orig.crop || "None")}</b> under these modifications.</div>`}
 
-            renderChart("c-wi", {
-                type: "bar",
-                data: {
-                    labels: response.probability_changes.map(p => capitalizeFirstLetter(p.crop)),
-                    datasets: [
-                        { label: "Normal (%)", data: response.probability_changes.map(p => p.before * 100), backgroundColor: "#DCECCB" },
-                        { label: "What-If (%)", data: response.probability_changes.map(p => p.after * 100), backgroundColor: "#174D32" }
-                    ]
-                },
-                options: { scales: { y: { max: 100, title: { display: true, text: metricLabel } } } }
-            });
-        }, "#wi-result");
-    };
+            <div class="panel">
+                <h3><i class="fa-solid fa-chart-column"></i> Normal vs What-If Comparison</h3>
+                <div class="chart-box"><canvas id="c-wi"></canvas></div>
+            </div>
 
-    // Runs /what-if/sweep across a single feature range and plots tipping points
-    sweepForm.onsubmit = function (event) {
-        event.preventDefault();
-        const sweepButton = getElement("#sw-go");
+            <div class="panel tw">
+                <table>
+                    ${renderTableRow(["Modified Feature", "Normal Value", "What-If Value"], { header: true })}
+                    ${response.influential_changes.map(({ feature, from, to }) => renderTableRow([
+                        FIELD_DEFINITIONS[feature].label, from, to
+                    ])).join("")}
+                </table>
+                <div class="note">${response.note}</div>
+            </div>
+        `;
 
-        executeWithLoadingState(sweepButton, async function () {
-            const sweepResponse = await fetchApi("/what-if/sweep", {
-                base: baseConditions,
-                feature: featureSelect.value,
-                start: parseFloat(getElement("#sw-a").value),
-                end: parseFloat(getElement("#sw-b").value),
-                steps: parseInt(getElement("#sw-n").value, 10)
-            });
-            const distinctTopCrops = Array.from(new Set(sweepResponse.points.map(p => p.top_crop)));
+        const changesByCrop = response.probability_changes;
+        renderGroupedBars("c-wi", changesByCrop.map(p => capitalizeFirstLetter(p.crop)), changesByCrop, [
+            ["Normal (%)", p => p.before * 100, "#DCECCB"],
+            ["What-If (%)", p => p.after * 100, "#174D32"]
+        ], metricLabel, { max: 100 });
+    }, { errorTarget: "#wi-result" });
 
-            getElement("#sweep-result").innerHTML = `
-                <div class="panel">
-                    <h3><i class="fa-solid fa-chart-line"></i> Sensitivity Sweep: ${FIELD_DEFINITIONS[sweepResponse.feature].label}</h3>
-                    <div class="chart-box"><canvas id="c-sw"></canvas></div>
-                    ${sweepResponse.tipping_points.length > 0
-                    ? `
-                            <div class="alert">
-                                <b>Tipping Points Identified:</b>
-                                <ul>
-                                    ${sweepResponse.tipping_points.map(t => `
-                                        <li>Between ${t.between[0]} and ${t.between[1]}: Top crop switches from <b>${capitalizeFirstLetter(t.from)}</b> → <b>${capitalizeFirstLetter(t.to)}</b></li>
-                                    `).join("")}
-                                </ul>
-                            </div>
-                        `
-                    : `<p class="note">The recommended top crop remains constant across this entire range.</p>`
+    bindSubmit(sweepForm, async () => {
+        const sweepResponse = await fetchApi("/what-if/sweep", {
+            base: baseConditions,
+            feature: featureSelect.value,
+            start: parseFloat(getElement("#sw-a").value),
+            end: parseFloat(getElement("#sw-b").value),
+            steps: parseInt(getElement("#sw-n").value, 10)
+        });
+        const distinctTopCrops = Array.from(new Set(sweepResponse.points.map(p => p.top_crop)));
+
+        getElement("#sweep-result").innerHTML = `
+            <div class="panel">
+                <h3><i class="fa-solid fa-chart-line"></i> Sensitivity Sweep: ${FIELD_DEFINITIONS[sweepResponse.feature].label}</h3>
+                <div class="chart-box"><canvas id="c-sw"></canvas></div>
+                ${sweepResponse.tipping_points.length > 0
+                ? `
+                        <div class="alert">
+                            <b>Tipping Points Identified:</b>
+                            <ul>
+                                ${sweepResponse.tipping_points.map(t => `
+                                    <li>Between ${t.between[0]} and ${t.between[1]}: Top crop switches from <b>${capitalizeFirstLetter(t.from)}</b> → <b>${capitalizeFirstLetter(t.to)}</b></li>
+                                `).join("")}
+                            </ul>
+                        </div>
+                    `
+                : `<p class="note">The recommended top crop remains constant across this entire range.</p>`
+            }
+            </div>
+        `;
+
+        renderChart("c-sw", {
+            type: "line",
+            data: {
+                labels: sweepResponse.points.map(p => p.value),
+                datasets: distinctTopCrops.map((cropName, idx) => ({
+                    label: capitalizeFirstLetter(cropName),
+                    data: sweepResponse.points.map(p => p.probabilities[cropName] * 100),
+                    borderColor: CHART_COLORS[idx % CHART_COLORS.length],
+                    backgroundColor: CHART_COLORS[idx % CHART_COLORS.length],
+                    tension: 0.25
+                }))
+            },
+            options: {
+                scales: {
+                    y: { title: { display: true, text: "Probability (%)" } },
+                    x: { title: { display: true, text: FIELD_DEFINITIONS[sweepResponse.feature].label } }
                 }
-                </div>
-            `;
-
-            renderChart("c-sw", {
-                type: "line",
-                data: {
-                    labels: sweepResponse.points.map(p => p.value),
-                    datasets: distinctTopCrops.map((cropName, idx) => ({
-                        label: capitalizeFirstLetter(cropName),
-                        data: sweepResponse.points.map(p => p.probabilities[cropName] * 100),
-                        borderColor: CHART_COLORS[idx % CHART_COLORS.length],
-                        backgroundColor: CHART_COLORS[idx % CHART_COLORS.length],
-                        tension: 0.25
-                    }))
-                },
-                options: {
-                    scales: {
-                        y: { title: { display: true, text: "Probability (%)" } },
-                        x: { title: { display: true, text: FIELD_DEFINITIONS[sweepResponse.feature].label } }
-                    }
-                }
-            });
-        }, "#sweep-result");
-    };
+            }
+        });
+    }, { errorTarget: "#sweep-result" });
 
     // Sets sensible From/To defaults whenever the swept feature changes
     function autoSetSweepBounds() {
@@ -1590,9 +1367,7 @@ function setupInlineWhatIf(baseConditions, normalPrediction = null) {
     autoSetSweepBounds();
 }
 
-// ----------------------------------------------------------------------------
-// 4.9 Crop Rotation Suggestions (with Click-to-View Ideal Conditions)
-// ----------------------------------------------------------------------------
+// Crop Rotation Suggestions
 pageControllers.rotation = async function () {
     const cropSelect = getElement("#crop");
     const seasonSelect = getElement("#season");
@@ -1600,182 +1375,53 @@ pageControllers.rotation = async function () {
     const mlBox = getElement("#ml-box");
     const formElement = getElement("#form");
 
-    await populateCropDropdown(cropSelect, false);
-    restoreFieldInputs(Object.keys(FIELD_DEFINITIONS));
+    await populateCropDropdown(cropSelect);
+    restoreFieldInputs(MODEL_FIELDS);
 
-    // Toggle optional next-season soil & climate inputs for ML ranking
     useMlCheckbox.onchange = function () {
         mlBox.hidden = !useMlCheckbox.checked;
     };
 
-    // Queries /rotation and renders suggested next crops with expandable Ideal Conditions
-    formElement.onsubmit = function (event) {
-        event.preventDefault();
-        const submitButton = getElement("#go");
-
-        executeWithLoadingState(submitButton, async function () {
-            const payload = {
-                previous_crop: cropSelect.value,
-                next_season: seasonSelect.value || null
-            };
-            if (useMlCheckbox.checked) {
-                payload.conditions = readFormFeatures(Object.keys(FIELD_DEFINITIONS));
-            }
-
-            const response = await fetchApi("/rotation", payload);
-
-            if (!response.suggestions || response.suggestions.length === 0) {
-                getElement("#result").innerHTML = renderEmptyPlaceholder("fa-rotate", "No suitable crop rotations found for that season. Try another.");
-                return;
-            }
-
-            getElement("#result").innerHTML = response.suggestions.map((sug, index) => `
-                <div class="card rotation-card" style="margin-bottom:14px">
-                    <h3 style="text-transform:capitalize;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                        <span>${index + 1}. ${escapeHtml(sug.crop)}</span>
-                        <span class="badge b-ideal">Agronomic Score: ${sug.score}</span>
-                        ${sug.ideal_conditions ? `
-                            <button type="button" class="btn ghost sm rotation-ideal-toggle" aria-expanded="false" style="margin-left:auto">
-                                <i class="fa-solid fa-ruler-combined"></i> Ideal Conditions
-                            </button>
-                        ` : ""}
-                    </h3>
-                    <div class="tags">
-                        <span>Season: ${escapeHtml(sug.seasons)}</span>
-                        <span>Duration: ${sug.duration_days} days</span>
-                    </div>
-                    <ul>
-                        ${sug.reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}
-                    </ul>
-                    ${sug.ideal_conditions ? `
-                        <div class="rotation-ideal-panel" hidden>
-                            <h4><i class="fa-solid fa-ruler-combined"></i> Ideal Conditions for ${escapeHtml(capitalizeFirstLetter(sug.crop))}</h4>
-                            ${renderIdealConditionsDetailsHtml({ ...sug.ideal_conditions, seasons: sug.seasons })}
-                        </div>
-                    ` : ""}
-                </div>
-            `).join("") + `<div class="note">${escapeHtml(response.disclaimer)}</div>`;
-
-            // Bind click-to-toggle Ideal Conditions on each suggested crop card
-            getAllElements(".rotation-card", getElement("#result")).forEach(card => {
-                const panel = card.querySelector(".rotation-ideal-panel");
-                const toggleBtn = card.querySelector(".rotation-ideal-toggle");
-                if (!panel || !toggleBtn) return;
-
-                card.onclick = function (event) {
-                    if (window.getSelection && window.getSelection().toString()) return;
-                    if (event.target.closest(".rotation-ideal-panel")) return;
-                    const isOpening = panel.hidden;
-                    panel.hidden = !isOpening;
-                    card.classList.toggle("open", isOpening);
-                    toggleBtn.setAttribute("aria-expanded", String(isOpening));
-                    toggleBtn.innerHTML = isOpening
-                        ? `<i class="fa-solid fa-chevron-up"></i> Hide Ideal Conditions`
-                        : `<i class="fa-solid fa-ruler-combined"></i> Ideal Conditions`;
-                };
-            });
-        });
-    };
-};
-
-// ----------------------------------------------------------------------------
-// 4.10 Model Performance & Surrogate Decision Tree Rules
-// ----------------------------------------------------------------------------
-pageControllers.model_performance = async function () {
-    const [metrics, classwiseMetrics, robustnessData, decisionRules] = await Promise.all([
-        fetchApi("/metrics"),
-        fetchApi("/metrics/classwise"),
-        fetchApi("/metrics/robustness"),
-        fetchApi("/metrics/decision-rules")
-    ]);
-
-    // 1. Selected best model banner
-    getElement("#best").innerHTML = `
-        ${metrics.best_model} 
-        <small>(selected among ${metrics.tied_models.join(", ")} – tied within ±${metrics.tie_tolerance} CV accuracy)</small>
-    `;
-
-    // 2. 8-model comparison table
-    getElement("#cmp").innerHTML = `
-        <thead>
-            <tr>
-                <th>Model</th>
-                <th>5-Fold CV Accuracy</th>
-                <th>Test Accuracy</th>
-                <th>Precision</th>
-                <th>Recall</th>
-                <th>F1-Score</th>
-                <th>Macro F1</th>
-                <th>Top-3 Accuracy</th>
-            </tr>
-        </thead>
-        <tbody>
-            ${metrics.comparison.map(m => `
-                <tr ${m.Model === metrics.best_model ? 'style="background:#eef6e8;font-weight:600"' : ''}>
-                    <td>${m.Model}</td>
-                    <td>${(m["CV Accuracy"] * 100).toFixed(2)}% ± ${(m["CV Std"] * 100).toFixed(2)}%</td>
-                    <td>${(m["Test Accuracy"] * 100).toFixed(2)}%</td>
-                    <td>${m.Precision.toFixed(4)}</td>
-                    <td>${m.Recall.toFixed(4)}</td>
-                    <td>${m["F1-score"].toFixed(4)}</td>
-                    <td>${m["Macro F1"].toFixed(4)}</td>
-                    <td>${(m["Top-3 Accuracy"] * 100).toFixed(1)}%</td>
-                </tr>
-            `).join("")}
-        </tbody>
-    `;
-
-    // 3. Per-crop F1-score bar chart
-    const cropClasses = Object.keys(classwiseMetrics).filter(
-        k => !["accuracy", "macro avg", "weighted avg"].includes(k)
-    );
-
-    renderChart("c-cw", {
-        type: "bar",
-        data: {
-            labels: cropClasses.map(capitalizeFirstLetter),
-            datasets: [{
-                label: "F1-score",
-                data: cropClasses.map(c => classwiseMetrics[c]["f1-score"]),
-                backgroundColor: "#4C956C"
-            }]
-        },
-        options: {
-            scales: { y: { min: 0.90, max: 1.01, title: { display: true, text: "F1-Score" } } },
-            plugins: { legend: { display: false } }
+    bindSubmit(formElement, async () => {
+        const payload = {
+            previous_crop: cropSelect.value,
+            next_season: seasonSelect.value || null
+        };
+        if (useMlCheckbox.checked) {
+            payload.conditions = readFormFeatures(MODEL_FIELDS);
         }
+
+        const response = await fetchApi("/rotation", payload);
+
+        if (!response.suggestions || response.suggestions.length === 0) {
+            getElement("#result").innerHTML = renderEmptyPlaceholder("fa-rotate", "No suitable crop rotations found for that season. Try another.");
+            return;
+        }
+
+        getElement("#result").innerHTML = response.suggestions.map((sug, index) => `
+            <div class="card" style="margin-bottom:14px">
+                <h3 style="text-transform:capitalize;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span>${index + 1}. ${escapeHtml(sug.crop)}</span>
+                    <span class="badge b-ideal">Agronomic Score: ${sug.score}</span>
+                </h3>
+                <div class="tags">
+                    <span>Season: ${escapeHtml(sug.seasons)}</span>
+                    <span>Duration: ${sug.duration_days} days</span>
+                </div>
+                <ul>
+                    ${sug.reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}
+                </ul>
+            </div>
+        `).join("") + `<div class="note">${escapeHtml(response.disclaimer)}</div>`;
     });
-
-    // 4. Feature noise and missing-feature robustness chart
-    renderChart("c-rb", {
-        type: "bar",
-        data: {
-            labels: Object.keys(robustnessData.single_feature).map(k => FIELD_DEFINITIONS[k].label.replace(/ \(.*/, "")),
-            datasets: [
-                { label: "Noise on Single Feature", data: Object.values(robustnessData.single_feature).map(v => v * 100), backgroundColor: "#174D32" },
-                { label: "Feature Missing (Mean-Imputed)", data: Object.values(robustnessData.missing_feature).map(v => v * 100), backgroundColor: "#B7791F" }
-            ]
-        },
-        options: { scales: { y: { title: { display: true, text: "% Predictions Changed" } } } }
-    });
-
-    // 5. Global noise summary and decision tree rules text
-    getElement("#rb-all").textContent = Object.entries(robustnessData.all_features)
-        .map(([level, val]) => `${level} noise → ${(val * 100).toFixed(1)}% prediction change`)
-        .join(" · ");
-
-    getElement("#rules").textContent = decisionRules.rules;
 };
 
-// ----------------------------------------------------------------------------
-// 4.11 Government Agricultural Schemes Page
-// ----------------------------------------------------------------------------
+// Government Agricultural Schemes Page
 pageControllers.schemes = async function () {
     const cropSelect = getElement("#scheme-crop");
     const stateInput = getElement("#scheme-state");
     const stateSuggestions = getElement("#scheme-state-suggestions");
     const formElement = getElement("#schemes-form");
-    const submitBtn = getElement("#schemes-go");
     const resultContainer = getElement("#schemes-result");
 
     if (!formElement || !resultContainer) return;
@@ -1790,12 +1436,10 @@ pageControllers.schemes = async function () {
     if (cropSelect) cropSelect.value = initialCrop;
     if (stateInput) stateInput.value = initialState;
 
-    // Bind State autocomplete using the shared autocomplete helper
     const stateAutocomplete = bindStateAutocomplete(stateInput, stateSuggestions, val => {
         if (stateInput) stateInput.value = val;
     });
 
-    // Fetches and renders matching Central and State schemes for (cropName, stateName)
     async function loadAndDisplaySchemes(cropName, stateName) {
         resultContainer.innerHTML = `
             <div class="panel">
@@ -1869,19 +1513,12 @@ pageControllers.schemes = async function () {
 
     await loadAndDisplaySchemes(initialCrop, initialState);
 
-    formElement.onsubmit = function (event) {
-        event.preventDefault();
-        stateAutocomplete.hide();
-        const selectedCrop = cropSelect?.value || "rice";
-        const selectedState = stateInput?.value.trim() || "Telangana";
-        executeWithLoadingState(submitBtn, () => loadAndDisplaySchemes(selectedCrop, selectedState));
-    };
+    bindSubmit(formElement, () => {
+        return loadAndDisplaySchemes(cropSelect?.value || "rice", stateInput?.value.trim() || "Telangana");
+    }, { beforeSubmit: stateAutocomplete.hide });
 };
 
-// ----------------------------------------------------------------------------
-// 4.10 Save Advisory Helper (Recommendation Page) & Saved Advisories Page (CRUD)
-// ----------------------------------------------------------------------------
-
+// Save Advisory Helper (Recommendation Page) & Saved Advisories Page (CRUD)
 function setupSaveAdvisory(conditionsPayload, predictionResult) {
     const wrapper = getElement("#save-advisory-wrapper");
     const form = getElement("#save-advisory-form");
@@ -1917,23 +1554,20 @@ function setupSaveAdvisory(conditionsPayload, predictionResult) {
             return;
         }
 
-        const weather = predictionResult.weather || {};
+        const { location, ...soil } = conditionsPayload;
+        const { crop, suitability_score, verdict, weather } = predictionResult;
         const payload = {
+            ...soil,
+            ...location,
             farmer_name: farmerName,
-            state: conditionsPayload.location?.state || "Telangana",
-            district: conditionsPayload.location?.district || "",
             plot_name: plotName,
             acres,
-            N: conditionsPayload.N,
-            P: conditionsPayload.P,
-            K: conditionsPayload.K,
-            ph: conditionsPayload.ph,
-            recommended_crop: predictionResult.crop,
-            suitability_score: predictionResult.suitability_score,
-            verdict: predictionResult.verdict,
-            temperature: weather.temperature ?? 26.5,
-            humidity: weather.humidity ?? 68.0,
-            rainfall: weather.rainfall ?? 185.0,
+            recommended_crop: crop,
+            suitability_score,
+            verdict,
+            temperature: weather?.temperature,
+            humidity: weather?.humidity,
+            rainfall: weather?.rainfall,
             notes
         };
 
@@ -1970,19 +1604,10 @@ pageControllers.saved_advisories = async function () {
 
     let currentItems = [];
 
-    const createLocationPicker = setupLocationAutocomplete({
-        stateInput: getElement("#c-state"),
-        stateSuggestions: getElement("#c-state-suggestions"),
-        districtInput: getElement("#c-district"),
-        districtSuggestions: getElement("#c-district-suggestions")
-    });
+    const createLocationPicker = setupLocationAutocomplete("c-");
 
-    if (createToggle && createPanel) {
-        createToggle.onclick = () => { createPanel.hidden = !createPanel.hidden; };
-    }
-    if (createClose && createPanel) {
-        createClose.onclick = () => { createPanel.hidden = true; };
-    }
+    createToggle.onclick = () => { createPanel.hidden = !createPanel.hidden; };
+    createClose.onclick = () => { createPanel.hidden = true; };
 
     const readAdvisoryInputs = p => ({
         plot_name: getElement(`#${p}-plot`).value.trim(),
@@ -1995,7 +1620,6 @@ pageControllers.saved_advisories = async function () {
     });
 
     function openEditModal(item) {
-        if (!editModal) return;
         getElement("#edit-rec-id").value = item.id;
         getElement("#edit-rec-id-label").innerText = `#${item.id} (${item.farmer_name})`;
         getElement("#e-plot").value = item.plot_name;
@@ -2005,11 +1629,11 @@ pageControllers.saved_advisories = async function () {
     }
 
     function closeEditModal() {
-        if (editModal) editModal.style.display = "none";
+        editModal.style.display = "none";
     }
 
-    if (getElement("#close-edit-modal")) getElement("#close-edit-modal").onclick = closeEditModal;
-    if (getElement("#cancel-edit-btn")) getElement("#cancel-edit-btn").onclick = closeEditModal;
+    getElement("#close-edit-modal").onclick = closeEditModal;
+    getElement("#cancel-edit-btn").onclick = closeEditModal;
 
     async function loadDbHealth() {
         if (!dbHealthText) return;
@@ -2083,17 +1707,16 @@ pageControllers.saved_advisories = async function () {
 
     async function loadAdvisories() {
         if (!listBox) return;
-        const farmer = getElement("#q-farmer")?.value.trim() || "";
-        const state = getElement("#q-state")?.value.trim() || "";
-        const crop = getElement("#q-crop")?.value.trim() || "";
+        const filters = { farmer_name: "#q-farmer", state: "#q-state", crop: "#q-crop" };
         const params = new URLSearchParams();
-        if (farmer) params.set("farmer_name", farmer);
-        if (state) params.set("state", state);
-        if (crop) params.set("crop", crop);
-        const query = params.toString() ? `?${params.toString()}` : "";
+        for (const [name, selector] of Object.entries(filters)) {
+            const value = getElement(selector)?.value.trim();
+            if (value) params.set(name, value);
+        }
+        const query = params.toString();
 
         try {
-            const res = await fetchApi(`/advisories${query}`);
+            const res = await fetchApi(query ? "/advisories?" + query : "/advisories");
             currentItems = res.advisories || [];
             if (!currentItems.length) {
                 listBox.innerHTML = `
@@ -2169,68 +1792,40 @@ pageControllers.saved_advisories = async function () {
         await Promise.all([loadDbHealth(), loadAdvisories(), loadFarmers()]);
     }
 
-    if (filterForm) {
-        filterForm.onsubmit = event => {
-            event.preventDefault();
-            executeWithLoadingState(getElement("#q-submit-btn"), loadAdvisories);
-        };
-    }
+    bindSubmit(filterForm, loadAdvisories);
 
-    if (resetBtn) {
-        resetBtn.onclick = () => {
-            getElement("#q-farmer").value = "";
-            getElement("#q-state").value = "";
-            getElement("#q-crop").value = "";
-            loadAdvisories();
-        };
-    }
+    resetBtn.onclick = () => {
+        filterForm.reset();
+        loadAdvisories();
+    };
 
-    if (createForm) {
-        createForm.onsubmit = event => {
-            event.preventDefault();
-            createLocationPicker.hideAll();
-            executeWithLoadingState(getElement("#c-submit-btn"), async () => {
-                const loc = await createLocationPicker.validateSelection();
-                const payload = {
-                    farmer_name: getElement("#c-farmer").value.trim(),
-                    state: loc.state,
-                    district: loc.district,
-                    ...readAdvisoryInputs("c")
-                };
-                const res = await fetchApi("/advisories", payload, "POST");
-                showToast(`Created Advisory #${res.advisory.id} (${capitalizeFirstLetter(res.advisory.recommended_crop)})!`);
-                createPanel.hidden = true;
-                createForm.reset();
-                await refreshAll();
-            });
+    bindSubmit(createForm, async () => {
+        const loc = await createLocationPicker.validateSelection();
+        const payload = {
+            farmer_name: getElement("#c-farmer").value.trim(),
+            state: loc.state,
+            district: loc.district,
+            ...readAdvisoryInputs("c")
         };
-    }
+        const res = await fetchApi("/advisories", payload, "POST");
+        showToast(`Created Advisory #${res.advisory.id} (${capitalizeFirstLetter(res.advisory.recommended_crop)})!`);
+        createPanel.hidden = true;
+        createForm.reset();
+        await refreshAll();
+    }, { beforeSubmit: createLocationPicker.hideAll });
 
-    if (editForm) {
-        editForm.onsubmit = event => {
-            event.preventDefault();
-            const recId = Number(getElement("#edit-rec-id").value);
-            executeWithLoadingState(getElement("#save-edit-btn"), async () => {
-                const res = await fetchApi(`/advisories/${recId}`, readAdvisoryInputs("e"), "PUT");
-                closeEditModal();
-                showToast(`Updated Advisory #${recId} -> ${capitalizeFirstLetter(res.advisory.recommended_crop)} (${res.advisory.suitability_score}%)`);
-                await refreshAll();
-            });
-        };
-    }
+    bindSubmit(editForm, async () => {
+        const recId = Number(getElement("#edit-rec-id").value);
+        const res = await fetchApi(`/advisories/${recId}`, readAdvisoryInputs("e"), "PUT");
+        closeEditModal();
+        showToast(`Updated Advisory #${recId} -> ${capitalizeFirstLetter(res.advisory.recommended_crop)} (${res.advisory.suitability_score}%)`);
+        await refreshAll();
+    });
 
     await refreshAll();
 };
 
-
-// ============================================================================
-// 5. APPLICATION BOOTSTRAPPER
-// ============================================================================
-
-/**
- * Initializes mobile navigation burger toggle, Tools dropdown toggle,
- * and the pageController matching <body data-page="..."> once the DOM is ready.
- */
+// APPLICATION BOOTSTRAPPER
 document.addEventListener("DOMContentLoaded", () => {
     const burgerButton = getElement(".burger");
     if (burgerButton) {

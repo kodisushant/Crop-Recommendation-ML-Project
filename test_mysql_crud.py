@@ -96,9 +96,8 @@ def run_mysql_crud_tests():
     print(f"✓ DELETE & CASCADE passed: Advisory #{rec_id} deleted and Farmer #{farmer_id} cascaded to remove Advisory #{sec_id}")
 
     # 6. Verify HTML UI Pages Render
-    for path in ("/", "/recommendation", "/saved-advisories", "/dashboard", "/government-schemes"):
-        req = Request({"type": "http", "method": "GET", "url": f"http://testserver{path}", "headers": []})
-        handler_name = M.PAGES.get(path.lstrip("/"))
+    for path, handler_name in M.PAGES.items():
+        req = Request({"type": "http", "method": "GET", "url": f"http://testserver/{path}", "headers": []})
         resp = M.templates.TemplateResponse(req, f"{handler_name}.html", {"page": handler_name})
         assert resp.status_code == 200
     print("✓ UI Templates rendered cleanly (HTTP 200 OK)")

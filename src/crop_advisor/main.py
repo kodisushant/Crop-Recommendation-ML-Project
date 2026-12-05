@@ -159,7 +159,6 @@ def run_predict(v):
 # ---------- pages ----------
 PAGES = {
     "": "index",
-    "dashboard": "dashboard",
     "recommendation": "recommendation",
     "saved-advisories": "saved_advisories",
     "ideal-conditions": "ideal_conditions",
@@ -487,6 +486,11 @@ def current_weather(latitude: float, longitude: float):
         return fallback_data
 
 
+def _weather_for_district(location: DistrictLocation):
+    latitude, longitude = district_coordinates(location)
+    return current_weather(latitude, longitude)
+
+
 def groundwater_observation(state: str, district: str):
     """Summarize January 2026 monitoring wells for a selected district."""
     gw = _load_groundwater_df()
@@ -764,8 +768,7 @@ def recommend_with_agronomics(v: dict, state: Optional[str] = None):
 # ---------- prediction ----------
 @app.post("/predict", tags=["Prediction"])
 def predict(r: RecommendationRequest):
-    latitude, longitude = district_coordinates(r.location)
-    weather = current_weather(latitude, longitude)
+    weather = _weather_for_district(r.location)
     groundwater = groundwater_observation(r.location.state, r.location.district)
     conditions = Conditions(N=r.N, P=r.P, K=r.K, ph=r.ph, state=r.location.state,
                             temperature=weather["temperature"], humidity=weather["humidity"], rainfall=weather["rainfall"])
@@ -858,8 +861,7 @@ def land_check(r: LandCheck):
     weather = None
 
     if r.location:
-        latitude, longitude = district_coordinates(r.location)
-        weather = current_weather(latitude, longitude)
+        weather = _weather_for_district(r.location)
         conditions = Conditions(
             N=r.N if r.N is not None else (r.conditions.N if r.conditions else 0),
             P=r.P if r.P is not None else (r.conditions.P if r.conditions else 0),
@@ -1108,8 +1110,7 @@ def _resolve_advisory_metrics(state: str, district: str, N: float, P: float, K: 
     """Compute weather, ML recommendation, and fertilizer quota for a farm advisory."""
     if temp is None or hum is None or rain is None:
         if district and district.strip():
-            lat, lon = district_coordinates(DistrictLocation(state=state, district=district))
-            weather = current_weather(lat, lon)
+            weather = _weather_for_district(DistrictLocation(state=state, district=district))
         else:
             weather = {"temperature": 26.5, "humidity": 68.0, "rainfall": 185.0}
         temp, hum, rain = float(weather["temperature"]), float(weather["humidity"]), float(weather["rainfall"])
@@ -1208,31 +1209,26 @@ def update_advisory(rec_id: int, r: UpdateAdvisoryRequest):
     if not existing:
         raise HTTPException(404, f"Saved advisory #{rec_id} not found")
 
-    new_acres = float(r.acres if r.acres is not None else existing["acres"])
-    new_n = float(r.N if r.N is not None else existing["N"])
-    new_p = float(r.P if r.P is not None else existing["P"])
-    new_k = float(r.K if r.K is not None else existing["K"])
-    new_ph = float(r.ph if r.ph is not None else existing["ph"])
-
-    soil_changed = any(v is not None for v in (r.N, r.P, r.K, r.ph))
-    acres_changed = r.acres is not None
-
-    if soil_changed or acres_changed:
+    fields = ("N", "P", "K", "ph", "acres")
+    submitted = r.model_dump(exclude_none=True)
+    updates = {"plot_name": r.plot_name, "notes": r.notes}
+    if any(field in submitted for field in fields):
+        soil_and_area = {
+            field: float(submitted[field] if field in submitted else existing[field])
+            for field in fields
+        }
         metrics_data = _resolve_advisory_metrics(
-            state=existing["state"], district=existing["district"],
-            N=new_n, P=new_p, K=new_k, ph=new_ph, acres=new_acres,
+            state=existing["state"], district=existing["district"], **soil_and_area,
             temp=float(existing["temperature"]), hum=float(existing["humidity"]), rain=float(existing["rainfall"]),
         )
-        updated = MDB.update_saved_recommendation(
-            rec_id=rec_id, plot_name=r.plot_name, acres=new_acres,
-            N=new_n, P=new_p, K=new_k, ph=new_ph,
+        updates.update(
+            soil_and_area,
             recommended_crop=metrics_data["crop"], suitability_score=metrics_data["score"], verdict=metrics_data["verdict"],
             urea_kg=metrics_data["urea_kg"], dap_kg=metrics_data["dap_kg"], mop_kg=metrics_data["mop_kg"],
-            estimated_cost_inr=metrics_data["estimated_cost_inr"], notes=r.notes,
+            estimated_cost_inr=metrics_data["estimated_cost_inr"],
         )
-    else:
-        updated = MDB.update_saved_recommendation(rec_id=rec_id, plot_name=r.plot_name, notes=r.notes)
 
+    updated = MDB.update_saved_recommendation(rec_id, **updates)
     schemes_list = get_schemes_for_crop_and_state(crop=updated["recommended_crop"], state=updated["state"])
     return {"status": "updated", "advisory": updated, "schemes": schemes_list}
 
